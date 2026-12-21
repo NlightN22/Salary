@@ -4,8 +4,9 @@ import uuid
 from fastapi.testclient import TestClient
 
 from salary_web.app import app
+from salary_web.config import resolve_service_data_path
 from salary_web.database import SessionLocal
-from salary_web.models import ApiKey, Calculation, Department, Employee, Period, User
+from salary_web.models import ApiKey, Calculation, Department, Employee, Period, UploadedReport, User
 from tests.test_generators import manager_report
 from tests.test_generators import chief_report
 
@@ -123,13 +124,97 @@ def test_complete_web_admin_and_manual_entry_workflow():
         assert client.get(f"/api/departments/{code}/periods/{year}/1/calculations/{calculation_id}").status_code == 200
         assert client.post(f"/api/departments/{code}/periods/{year}/1/calculations/{calculation_id}/pdf").status_code == 200
         assert client.get(f"/api/departments/{code}/periods/{year}/1/calculations/{calculation_id}/pdf/download").status_code == 200
-
         assert client.post(f"/calculations/{calculation_id}/adjustments/{adjustment_id}/delete").status_code == 303
         assert client.post(f"/calculations/{calculation_id}/additional-payments/{payment_id}/delete").status_code == 303
         assert client.post(f"/admin/api-keys/{api_key_id}/delete").status_code == 303
         assert client.post(f"/admin/users/{user_id}/delete").status_code == 303
         assert client.post(f"/periods/{period_id}/delete").status_code == 303
         assert client.post("/logout").status_code == 303
+
+
+def test_period_reports_can_be_deleted_one_or_all(tmp_path):
+    marker = uuid.uuid4().hex[:8]
+    year = 2500 + int(marker[:2], 16)
+    with TestClient(app, follow_redirects=False) as client:
+        assert client.post("/login", data={
+            "username": "admin", "password": "test-admin-password",
+        }).status_code == 303
+        created = client.post("/periods", data={"year": year, "month": 2})
+        assert created.status_code == 303
+        period_url = created.headers["location"]
+
+        uploaded = client.post(
+            f"{period_url}/reports",
+            files=[
+                ("files", ("profit.xlsx", b"profit source", "application/octet-stream")),
+                ("files", ("debt.xlsx", b"debt source", "application/octet-stream")),
+            ],
+        )
+        assert uploaded.status_code == 303
+
+        db = SessionLocal()
+        period = db.query(Period).filter_by(year=year, month=2).one()
+        reports = {report.report_type: report for report in period.reports}
+        first_report_id = reports["profit"].id
+        remaining_report_id = reports["debt"].id
+        first_report_path = resolve_service_data_path(reports["profit"].stored_path)
+        remaining_report_path = resolve_service_data_path(reports["debt"].stored_path)
+        page = client.get(period_url).text
+        requirements_table = page.split("Какие отчеты нужно загрузить", 1)[1].split("Загрузка файлов", 1)[0]
+        uploaded_files_table = page.split("Загруженные файлы", 1)[1].split("Расчеты", 1)[0]
+        assert f"/reports/{first_report_id}/delete" in requirements_table
+        assert f"/reports/{remaining_report_id}/delete" in requirements_table
+        assert "/reports/delete" in requirements_table
+        assert "Удалить" not in uploaded_files_table
+        period.reports.extend([
+            UploadedReport(
+                report_type="cycle", original_filename="missing.xlsx",
+                stored_path=str(tmp_path / "missing.xlsx"), file_hash="missing",
+            ),
+            UploadedReport(
+                report_type="communications", original_filename="legacy.xlsx",
+                stored_path="", file_hash="legacy",
+            ),
+        ])
+        auto_pdf = tmp_path / "automatic.pdf"
+        manual_pdf = tmp_path / "manual.pdf"
+        auto_pdf.write_bytes(b"automatic pdf")
+        manual_pdf.write_bytes(b"manual pdf")
+        period.calculations.extend([
+            Calculation(
+                employee=Employee(full_name=f"Авто {marker}"),
+                snapshot_json=json.dumps({"report_type": "manager"}),
+                pdf_path=str(auto_pdf),
+            ),
+            Calculation(
+                employee=Employee(full_name=f"Ручной {marker}"),
+                snapshot_json=json.dumps({"report_type": "manual"}),
+                pdf_path=str(manual_pdf),
+            ),
+        ])
+        db.commit()
+        db.close()
+
+        assert client.post(f"{period_url}/reports/999999/delete").status_code == 404
+        deleted_one = client.post(f"{period_url}/reports/{first_report_id}/delete")
+        assert deleted_one.status_code == 303
+        assert deleted_one.headers["location"].endswith("#reports")
+        assert not first_report_path.exists()
+        assert remaining_report_path.exists()
+        assert not auto_pdf.exists()
+        assert manual_pdf.exists()
+
+        deleted_all = client.post(f"{period_url}/reports/delete")
+        assert deleted_all.status_code == 303
+        db = SessionLocal()
+        period = db.query(Period).filter_by(year=year, month=2).one()
+        assert period.reports == []
+        assert len(period.calculations) == 1
+        assert period.calculations[0].snapshot_json == json.dumps({"report_type": "manual"})
+        db.close()
+        assert not remaining_report_path.exists()
+        assert manual_pdf.exists()
+        assert client.post(f"{period_url}/reports/delete").status_code == 303
 
 
 def test_web_and_department_api_error_branches():
