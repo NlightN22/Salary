@@ -51,6 +51,7 @@ from salary_web.models import (
     ManualEntryStatus,
     Period,
     PeriodStatus,
+    UploadedReport,
     User,
     UserDepartment,
 )
@@ -305,6 +306,41 @@ def upload_report_form(
         validate_period_reports(db, period)
     db.commit()
     return RedirectResponse(url=period_url(period), status_code=303)
+
+
+@app.post("/{department_name}/{year:int}/{month:int}/reports/{report_id:int}/delete")
+def delete_period_report_form(
+    year: int,
+    month: int,
+    report_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    period = get_web_period(request, db, year, month)
+    ensure_period_access(request, db, period)
+    report = (
+        db.query(UploadedReport)
+        .filter(UploadedReport.id == report_id, UploadedReport.period_id == period.id)
+        .one_or_none()
+    )
+    if report is None:
+        raise HTTPException(status_code=404, detail="Отчет не найден в этом периоде")
+    delete_period_reports(db, period, [report])
+    return RedirectResponse(url=f"{period_url(period)}#reports", status_code=303)
+
+
+@app.post("/{department_name}/{year:int}/{month:int}/reports/delete")
+def delete_all_period_reports_form(
+    year: int,
+    month: int,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    period = get_web_period(request, db, year, month)
+    ensure_period_access(request, db, period)
+    if period.reports:
+        delete_period_reports(db, period, list(period.reports))
+    return RedirectResponse(url=f"{period_url(period)}#reports", status_code=303)
 
 
 @app.post("/{department_name}/{year:int}/{month:int}/validate")
@@ -1606,6 +1642,28 @@ def remove_period_calculations(db: Session, period: Period, preserve_manual: boo
         else PeriodStatus.MISSING_REPORTS.value
     )
     db.flush()
+
+
+def delete_period_reports(db: Session, period: Period, reports: list[UploadedReport]) -> None:
+    paths_to_delete = {
+        resolve_service_data_path(report.stored_path)
+        for report in reports
+        if report.stored_path
+    }
+    for report in reports:
+        db.delete(report)
+    db.flush()
+    db.expire(period, ["reports"])
+    remove_period_calculations(db, period, preserve_manual=True)
+    db.commit()
+
+    for path in paths_to_delete:
+        try:
+            if path.is_file():
+                path.unlink()
+                _remove_empty_parents(path.parent)
+        except OSError:
+            pass
 
 
 def delete_period(db: Session, period: Period) -> None:
