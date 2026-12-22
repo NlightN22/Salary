@@ -1,6 +1,6 @@
 from collections.abc import Generator
 
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from salary_web.config import DATA_DIR, DATABASE_URL
@@ -41,6 +41,8 @@ def init_db() -> None:
 def migrate_db() -> None:
     """Apply lightweight SQLite migrations for early development schemas."""
     if not DATABASE_URL.startswith("sqlite"):
+        with engine.begin() as connection:
+            _add_column_if_missing(connection, "calculations", "stale_sections_json", "TEXT NOT NULL DEFAULT '[]'")
         return
 
     with engine.begin() as connection:
@@ -123,6 +125,7 @@ def migrate_db() -> None:
             "key_secret",
             "VARCHAR(255)",
         )
+        _add_column_if_missing(connection, "calculations", "stale_sections_json", "TEXT NOT NULL DEFAULT '[]'")
 
         department_id = connection.execute(text(
             "SELECT id FROM departments WHERE code='b2b'"
@@ -157,14 +160,9 @@ def _ensure_seed_data() -> None:
 
 
 def _add_column_if_missing(connection, table_name: str, column_name: str, definition: str) -> None:
-    has_table = connection.execute(text(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=:table_name"
-    ), {"table_name": table_name}).scalar_one_or_none()
-    if not has_table:
+    if not inspect(connection).has_table(table_name):
         return
-
-    columns = connection.execute(text(f"PRAGMA table_info({table_name})")).fetchall()
-    if any(row[1] == column_name for row in columns):
+    if column_name in {column["name"] for column in inspect(connection).get_columns(table_name)}:
         return
     connection.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {definition}"))
 

@@ -152,7 +152,7 @@ def test_remove_calculation_files_and_directories(db, monkeypatch, tmp_path):
 
 
 def test_delete_period_reports_keeps_db_consistent_if_file_removal_fails(db, monkeypatch, tmp_path):
-    period, _ = make_calculation(db)
+    period, calculation = make_calculation(db)
     report_path = tmp_path / "blocked.xlsx"
     report_path.write_bytes(b"report")
     report = UploadedReport(
@@ -180,15 +180,17 @@ def test_delete_period_reports_keeps_db_consistent_if_file_removal_fails(db, mon
 
 
 def test_upload_api_complete_validation_branch(db, monkeypatch):
-    period, _ = make_calculation(db)
+    period, calculation = make_calculation(db)
     report = SimpleNamespace(
         id=1, report_type="profit", original_filename="profit.xlsx", file_hash="h"
     )
     monkeypatch.setattr(web, "save_uploaded_report", lambda *_: report)
-    monkeypatch.setattr(web, "remove_period_calculations", lambda *_, **kwargs: None)
-    monkeypatch.setattr(web, "report_completeness", lambda *_: {"complete": True})
+    monkeypatch.setattr(web, "report_completeness", lambda *_: {"complete": True, "validated": False})
     validate = Mock(); monkeypatch.setattr(web, "validate_period_reports", validate)
-    assert web.upload_report_to_period_api(db, period, "profit", Mock())["id"] == 1
+    response = web.upload_report_to_period_api(db, period, "profit", Mock())
+    assert response["id"] == 1
+    assert db.get(Calculation, calculation.id) is calculation
+    assert json.loads(calculation.stale_sections_json) == ["profit"]
     validate.assert_called_once()
 
 

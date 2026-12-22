@@ -67,7 +67,7 @@ def test_individual_recalculation_is_isolated(scoped_client, db, tmp_path, monke
     db.refresh(target); db.refresh(other)
     assert json.loads(target.snapshot_json)["value"] == 999 and target.pdf_path is None
     assert other.snapshot_json == other_snapshot and other.pdf_path == f"old-{other.id}.pdf"
-    assert db.query(CalculationAdjustment).filter_by(calculation_id=target.id).count() == 0
+    assert db.query(CalculationAdjustment).filter_by(calculation_id=target.id).count() == 1
     assert db.query(CalculationAdjustment).filter_by(calculation_id=other.id).count() == 1
     monkeypatch.setattr(runner, "calculate_managers", lambda _: [])
     before = target.snapshot_json

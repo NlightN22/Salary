@@ -1,6 +1,8 @@
 from contextlib import asynccontextmanager
+import json
 from pathlib import Path
 from shutil import rmtree
+from types import SimpleNamespace
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit, quote, unquote
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -38,7 +40,7 @@ from salary_web.config import (
     period_storage_dir,
     resolve_service_data_path,
 )
-from salary_web.calculation_runner import calculate_period
+from salary_web.calculation_runner import build_period_reports, calculate_period, preserve_manual_data
 from salary_web.database import get_db, init_db
 from salary_web.models import (
     AdditionalPayment,
@@ -59,8 +61,10 @@ from salary_web.report_storage import (
     report_completeness,
     save_uploaded_report,
     save_uploaded_reports_batch,
+    update_period_status,
     validate_report_type,
 )
+from salary_web.report_refresh import affected_sections, changed_sections, section_preview, stale_sections
 from salary_web.report_validation import validate_period_reports
 from salary_web.snapshot_presenter import (
     build_final_summary_rows,
@@ -296,14 +300,33 @@ def upload_report_form(
 ):
     period = get_web_period(request, db, year, month)
     ensure_period_access(request, db, period)
+    old_hashes = {
+        (item.report_type, item.original_filename): item.file_hash
+        for item in period.reports
+    }
+    old_type_hashes = {
+        item.report_type: item.file_hash
+        for item in period.reports
+        if item.report_type != "timesheet"
+    }
     try:
         saved_reports = save_uploaded_reports_batch(db, period, files)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
-    if saved_reports:
-        remove_period_calculations(db, period, preserve_manual=True)
+    changed_types = {
+        report.report_type
+        for report in saved_reports
+        if getattr(report, "report_type", None)
+        and (
+            old_hashes.get((report.report_type, report.original_filename))
+            if report.report_type == "timesheet"
+            else old_type_hashes.get(report.report_type)
+        ) != report.file_hash
+    }
     if report_completeness(period)["complete"]:
         validate_period_reports(db, period)
+    if changed_types:
+        _mark_period_reports_stale(period, changed_types)
     db.commit()
     return RedirectResponse(url=period_url(period), status_code=303)
 
@@ -453,6 +476,30 @@ def calculation_page(
     if calculation.snapshot_json and refresh_calculated_values(calculation):
         db.commit()
     snapshot = load_snapshot(calculation) if calculation.snapshot_json else {}
+    stale = stale_sections(calculation)
+    previews = {}
+    preview_error = None
+    if stale:
+        try:
+            fresh = next(
+                report for report in build_period_reports(calculation.period)
+                if report.get("employee") == calculation.employee.full_name
+            )
+            preview_calculation = SimpleNamespace(snapshot_json=None, status="", pdf_path=None)
+            save_snapshot(preview_calculation, preserve_manual_data(snapshot, fresh))
+            comparison_snapshot = load_snapshot(preview_calculation)
+            previews = {code: section_preview(snapshot, comparison_snapshot, code) for code in stale}
+        except (FileNotFoundError, StopIteration, ValueError) as error:
+            preview_error = str(error) or "Сотрудник отсутствует в текущих отчетах"
+    sections = build_snapshot_sections(snapshot, [
+        {"section_code": item.section_code, "amount": item.amount, "comment": item.comment}
+        for item in calculation.adjustments
+    ])
+    for section in sections:
+        if section["code"] in stale:
+            section["stale"] = True
+            section["preview"] = previews.get(section["code"], [])
+            section["preview_error"] = preview_error
     return templates.TemplateResponse(
         request,
         "manual_calculation_detail.html" if snapshot.get("report_type") == "manual" else "calculation_detail.html",
@@ -460,13 +507,29 @@ def calculation_page(
             "calculation": calculation,
             "snapshot": snapshot,
             "final_summary_rows": build_final_summary_rows(snapshot),
-            "sections": build_snapshot_sections(snapshot, [
-                {"section_code": item.section_code, "amount": item.amount, "comment": item.comment}
-                for item in calculation.adjustments
-            ]),
+            "sections": sections,
             "months": MONTHS,
         }),
     )
+
+
+@app.post("/calculations/{calculation_id}/sections/{section_code}/refresh")
+def refresh_calculation_section(
+    calculation_id: int,
+    section_code: str,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    calculation = get_calculation_or_404(db, calculation_id)
+    ensure_period_access(request, db, calculation.period)
+    try:
+        _refresh_calculation_section_data(calculation, section_code)
+    except (FileNotFoundError, ValueError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    except LookupError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    db.commit()
+    return RedirectResponse(url=f"/calculations/{calculation.id}#section-{section_code}", status_code=303)
 
 
 @app.post("/calculations/{calculation_id}/snapshot")
@@ -759,6 +822,9 @@ def generate_calculation_pdf(
 def download_calculation_pdf(calculation_id: int, request: Request, db: Session = Depends(get_db)):
     calculation = get_calculation_or_404(db, calculation_id)
     ensure_period_access(request, db, calculation.period)
+    if stale_sections(calculation):
+        generate_pdf_for_calculation(db, calculation)
+        db.commit()
     return calculation_pdf_response(calculation)
 
 
@@ -1004,10 +1070,19 @@ def upload_report_to_period_api(
     report_type: str,
     file: UploadFile,
 ) -> dict[str, object]:
+    existing_query = db.query(UploadedReport).filter(
+        UploadedReport.period_id == period.id,
+        UploadedReport.report_type == report_type,
+    )
+    if report_type == "timesheet":
+        existing_query = existing_query.filter(UploadedReport.original_filename == file.filename)
+    existing = existing_query.order_by(UploadedReport.id.desc()).first()
+    previous_hash = existing.file_hash if existing else None
     report = save_uploaded_report(db, period, report_type, file)
-    remove_period_calculations(db, period, preserve_manual=True)
     if report_completeness(period)["complete"]:
         validate_period_reports(db, period)
+    if previous_hash != report.file_hash:
+        _mark_period_reports_stale(period, {report_type})
     db.commit()
     return {
         "id": report.id,
@@ -1017,6 +1092,7 @@ def upload_report_to_period_api(
         "filename": report.original_filename,
         "file_hash": report.file_hash,
         "period_status": period.status,
+        "stale_calculations": sum(bool(stale_sections(item)) for item in period.calculations),
     }
 
 
@@ -1179,6 +1255,30 @@ def department_period_calculation_api(
     return serialize_calculation(calculation, department_code=department.code)
 
 
+@app.post("/api/departments/{department_code}/periods/{year}/{month}/calculations/{calculation_id}/sections/{section_code}/refresh")
+def refresh_department_calculation_section_api(
+    department_code: str,
+    year: int,
+    month: int,
+    calculation_id: int,
+    section_code: str,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    department = get_department_by_code_or_404(db, department_code)
+    require_api_key_for_department(request, db, department)
+    period = get_period_by_department_date_or_404(db, department, year, month)
+    calculation = get_period_calculation_or_404(db, period, calculation_id)
+    try:
+        _refresh_calculation_section_data(calculation, section_code)
+    except (FileNotFoundError, ValueError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    except LookupError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    db.commit()
+    return serialize_calculation(calculation, department_code=department.code)
+
+
 @app.post("/api/departments/{department_code}/periods/{year}/{month}/calculations/{calculation_id}/pdf")
 def generate_department_calculation_pdf_api(
     department_code: str,
@@ -1213,6 +1313,9 @@ def download_department_calculation_pdf_api(
     require_api_key_for_department(request, db, department)
     period = get_period_by_department_date_or_404(db, department, year, month)
     calculation = get_period_calculation_or_404(db, period, calculation_id)
+    if stale_sections(calculation):
+        generate_pdf_for_calculation(db, calculation)
+        db.commit()
     return calculation_pdf_response(calculation)
 
 
@@ -1525,6 +1628,7 @@ def serialize_calculation(
         "month": period.month,
         "employee": calculation.employee.full_name,
         "status": calculation.status,
+        "stale_sections": sorted(stale_sections(calculation)),
         "report_type": snapshot.get("report_type"),
         "total_bonus": snapshot.get("total_bonus"),
         "salary_total": snapshot.get("salary_total"),
@@ -1582,6 +1686,7 @@ def serialize_period(period: Period) -> dict[str, object]:
                 "status": calculation.status,
                 "has_snapshot": bool(calculation.snapshot_json),
                 "has_pdf": bool(calculation.pdf_path),
+                "stale_sections": sorted(stale_sections(calculation)),
             }
             for calculation in period.calculations
         ],
@@ -1627,10 +1732,6 @@ def remove_period_calculations(db: Session, period: Period, preserve_manual: boo
             continue
         remove_calculation(db, calculation)
     db.flush()
-
-    # PDFs live beside the reports/ folder. Remove only registered PDFs above;
-    # deleting the whole period directory here would also erase source Excel.
-
     completeness = report_completeness(period)
     period.status = (
         PeriodStatus.DATA_PARSED.value
@@ -1644,7 +1745,51 @@ def remove_period_calculations(db: Session, period: Period, preserve_manual: boo
     db.flush()
 
 
+def _mark_period_reports_stale(period: Period, report_types: set[str]) -> None:
+    fresh_by_name = {}
+    completeness = report_completeness(period)
+    if completeness["complete"] and completeness["validated"]:
+        try:
+            fresh_by_name = {
+                item.get("employee"): item for item in build_period_reports(period)
+            }
+        except (FileNotFoundError, ValueError):
+            fresh_by_name = {}
+    for calculation in period.calculations:
+        if not calculation.snapshot_json:
+            continue
+        old = load_snapshot(calculation)
+        fresh = fresh_by_name.get(calculation.employee.full_name)
+        if fresh is not None:
+            affected = changed_sections(old, fresh, report_types)
+        else:
+            affected = affected_sections(old, report_types)
+        if affected:
+            calculation.stale_sections_json = json.dumps(
+                sorted(stale_sections(calculation) | affected), ensure_ascii=False
+            )
+
+
+def _refresh_calculation_section_data(calculation: Calculation, section_code: str) -> None:
+    stale = stale_sections(calculation)
+    if section_code not in stale:
+        raise LookupError("Раздел не требует пересчёта")
+    reports = build_period_reports(calculation.period)
+    fresh = next((item for item in reports if item.get("employee") == calculation.employee.full_name), None)
+    if fresh is None or section_code not in fresh:
+        raise LookupError("Сотрудник или раздел отсутствует в новых отчетах. Старые данные сохранены.")
+    current = load_snapshot(calculation)
+    replacement = dict(current)
+    replacement[section_code] = fresh[section_code]
+    if section_code == "profit" and current.get("report_type") == "manager":
+        replacement.setdefault("debt", {})["ratio"] = fresh.get("debt", {}).get("ratio")
+    save_snapshot(calculation, preserve_manual_data(current, replacement))
+    stale.remove(section_code)
+    calculation.stale_sections_json = json.dumps(sorted(stale), ensure_ascii=False)
+
+
 def delete_period_reports(db: Session, period: Period, reports: list[UploadedReport]) -> None:
+    _mark_period_reports_stale(period, {report.report_type for report in reports})
     paths_to_delete = {
         resolve_service_data_path(report.stored_path)
         for report in reports
@@ -1654,7 +1799,7 @@ def delete_period_reports(db: Session, period: Period, reports: list[UploadedRep
         db.delete(report)
     db.flush()
     db.expire(period, ["reports"])
-    remove_period_calculations(db, period, preserve_manual=True)
+    update_period_status(db, period)
     db.commit()
 
     for path in paths_to_delete:

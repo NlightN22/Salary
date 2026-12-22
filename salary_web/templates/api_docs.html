@@ -89,10 +89,15 @@
       <li>Скачать файл: <code>GET /api/departments/b2b/periods/2026/6/calculations/{calculation_id}/pdf/download</code>.</li>
     </ol>
     <p class="muted">
-      <strong>Важно:</strong> загрузка или замена отчёта удаляет автоматические расчёты этого периода,
-      их ручные корректировки, дополнительные выплаты и связанные PDF.
-      Полностью ручные расчётки сохраняются. Сначала загрузите все исходники, затем считайте зарплату.
+      <strong>Важно:</strong> замена или удаление отчёта больше не удаляет расчёт и ручные записи.
+      Затронутые разделы помечаются в <code>stale_sections</code>, а прежние суммы остаются видимыми.
+      После загрузки можно пересчитать один раздел запросом ниже или весь период обычным запросом <code>/calculate</code>.
     </p>
+    <pre><code>POST /api/departments/b2b/periods/2026/6/calculations/1/sections/profit/refresh
+X-API-Key: sk_salary_...</code></pre>
+    <p class="muted">Здесь <code>1</code> — ID расчёта сотрудника из этого периода, а <code>profit</code> — код раздела.
+      Ответ содержит обновлённые суммы и оставшиеся разделы, требующие пересчёта. Перед обновлением сервис сравнивает
+      текущие данные с новыми; страница расчёта показывает «сейчас → после пересчёта».</p>
   </div>
 
   <div class="card">
@@ -414,7 +419,8 @@
   "report_type": "profit",
   "filename": "profit.xlsx",
   "file_hash": "...",
-  "period_status": "missing_reports"
+  "period_status": "missing_reports",
+  "stale_calculations": 0
 }</code></pre>
     </div>
 

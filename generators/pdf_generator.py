@@ -51,6 +51,12 @@ def money(value):
         return "0.00"
 
 
+def section_heading(title, section, stale_sections):
+    if section in stale_sections:
+        return f'{title} <font color="#b45309">— Требует пересчёта</font>'
+    return title
+
+
 def _cell(value, style):
     text = "" if value is None else str(value)
     return Paragraph(escape(text).replace("\n", "<br/>"), style)
@@ -85,6 +91,7 @@ def generate_pdf(
     additional_payments,
     year,
     month,
+    stale_sections=(),
 
 ):
     MONTHS = {
@@ -171,6 +178,17 @@ def generate_pdf(
         )
     )
 
+    if stale_sections:
+        stale_titles = {
+            "profit": "Доход", "brand": "KPI брендов", "debt": "ПДЗ",
+            "cycle": "Цикл сделки", "communications": "Коммуникации", "timesheet": "Оклад",
+        }
+        labels = ", ".join(stale_titles.get(section, section) for section in sorted(stale_sections))
+        story.append(Paragraph(
+            f'<font color="#a13a20"><b>Требует пересчёта: {labels}</b></font>',
+            styles["BodyText"],
+        ))
+
     story.append(
         Spacer(1, 10)
     )
@@ -181,7 +199,7 @@ def generate_pdf(
 
     story.append(
         Paragraph(
-            "1.Доход",
+            section_heading("1. Доход", "profit", stale_sections),
             styles["Heading2"]
         )
     )
@@ -235,7 +253,7 @@ def generate_pdf(
 
     story.append(
         Paragraph(
-            "2.KPI ZIC",
+            section_heading("2. KPI ZIC", "brand", stale_sections),
             styles["Heading2"]
         )
     )
@@ -296,7 +314,7 @@ def generate_pdf(
 
     story.append(
         Paragraph(
-            "3. Лукойл",
+            section_heading("3. Лукойл", "brand", stale_sections),
             styles["Heading2"]
         )
     )
@@ -367,7 +385,7 @@ def generate_pdf(
 
     story.append(
         Paragraph(
-            "4.Другие KPI",
+            section_heading("4. Другие KPI", "brand", stale_sections),
             styles["Heading2"]
         )
     )
@@ -473,7 +491,7 @@ def generate_pdf(
 
     story.append(
         Paragraph(
-            "5.Дебиторская задолженность",
+            section_heading("5. Дебиторская задолженность", "debt", stale_sections),
             styles["Heading2"]
         )
     )
@@ -571,7 +589,7 @@ def generate_pdf(
 
     story.append(
         Paragraph(
-            "6. Цикл сделки",
+            section_heading("6. Цикл сделки", "cycle", stale_sections),
             styles["Heading2"]
         )
     )
@@ -658,7 +676,7 @@ def generate_pdf(
 
     story.append(
         Paragraph(
-            "7.Коммуникации за месяц",
+            section_heading("7. Коммуникации за месяц", "communications", stale_sections),
             styles["Heading2"]
         )
     )

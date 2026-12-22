@@ -105,17 +105,25 @@ def test_period_calculation_stores_snapshot_only_in_database(db, tmp_path, monke
     assert not list(tmp_path.rglob("*.json"))
 
 
-def test_recalculation_replaces_snapshot_and_clears_manual_rows(db, tmp_path, monkeypatch):
+def test_recalculation_replaces_report_values_and_preserves_manual_rows(db, tmp_path, monkeypatch):
     period = complete_period(db, tmp_path)
     state = {"value": 1}
+    from tests.test_generators import manager_report
+
+    def calculated_manager():
+        return {**manager_report(), "report_type": "manager", "value": state["value"]}
+
     monkeypatch.setattr(runner, "load_context_from_files", lambda *args, **kwargs: {})
     monkeypatch.setattr(
         runner,
         "calculate_managers",
-        lambda context: [{**minimal_manager(), "value": state["value"]}],
+        lambda context: [calculated_manager()],
     )
     monkeypatch.setattr(runner, "calculate_chief", lambda context, reports: minimal_chief())
     calculation = runner.calculate_period(db, period)[0]
+    snapshot = json.loads(calculation.snapshot_json)
+    snapshot["additional_payments"] = {"items": [{"description": "Сохранить", "amount": 3}], "total": 3}
+    calculation.snapshot_json = json.dumps(snapshot, ensure_ascii=False)
     db.commit()
     db.add(AdditionalPayment(
         period_id=period.id,
@@ -129,7 +137,8 @@ def test_recalculation_replaces_snapshot_and_clears_manual_rows(db, tmp_path, mo
     updated = runner.calculate_period(db, period)[0]
     db.commit()
     assert json.loads(updated.snapshot_json)["value"] == 9
-    assert db.query(AdditionalPayment).filter_by(calculation_id=updated.id).count() == 0
+    assert db.query(AdditionalPayment).filter_by(calculation_id=updated.id).count() == 1
+    assert json.loads(updated.snapshot_json)["additional_payments"]["items"][0]["description"] == "Сохранить"
 
 
 def test_calculation_requires_complete_and_validated_reports(db):

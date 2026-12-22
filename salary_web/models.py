@@ -181,6 +181,7 @@ class Calculation(Base):
     employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id"), nullable=False)
     status: Mapped[str] = mapped_column(String(50), default="draft")
     snapshot_json: Mapped[str | None] = mapped_column(Text)
+    stale_sections_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     pdf_path: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(

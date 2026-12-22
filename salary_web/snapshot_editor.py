@@ -11,6 +11,7 @@ from services.rounding import round_half_up
 from directions.b2b.config import OVERDUE_DEBT_PERCENT, CHIEF_OVERDUE_DEBT_PERCENT
 from salary_web.config import GENERATED_DIR, period_storage_dir, stored_service_data_path
 from salary_web.models import Calculation
+from salary_web.report_refresh import stale_sections
 
 
 def load_snapshot(calculation: Calculation) -> dict:
@@ -419,9 +420,10 @@ def generate_pdf_for_calculation(db: Session, calculation: Calculation) -> Path:
     output_dir = period_storage_dir(GENERATED_DIR, period)
     output_dir.mkdir(parents=True, exist_ok=True)
     pdf_path = output_dir / f"{report_stem(report['employee'], period.year, period.month)}.pdf"
+    stale = stale_sections(calculation)
 
     if report.get("report_type") == "chief":
-        generate_chief_pdf(pdf_path, report, period.year, period.month)
+        generate_chief_pdf(pdf_path, report, period.year, period.month, stale_sections=stale)
     elif report.get("report_type") == "manual":
         generate_manual_pdf(pdf_path, report, period.year, period.month, calculation.additional_payments)
     elif report.get("report_type") == "manager":
@@ -437,6 +439,7 @@ def generate_pdf_for_calculation(db: Session, calculation: Calculation) -> Path:
             report["additional_payments"],
             period.year,
             period.month,
+            stale_sections=stale,
         )
     else:
         raise ValueError(f"Неизвестный тип расчета: {report.get('report_type')}")

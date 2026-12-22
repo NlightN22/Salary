@@ -40,7 +40,7 @@
         <h2>Оглавление</h2>
         <ol class="toc-list">
           {% for section in sections %}
-            <li><a href="#section-{{ section.code }}">{{ section.title }}{% if section.corrections %} <span class="correction-badge" title="В разделе есть ручные корректировки">Изменён</span>{% endif %}</a></li>
+            <li><a href="#section-{{ section.code }}">{{ section.title }}{% if section.corrections %} <span class="correction-badge" title="В разделе есть ручные корректировки">Изменён</span>{% endif %}{% if section.stale %} <span class="stale-badge">Требует пересчёта</span>{% endif %}</a></li>
           {% endfor %}
           <li><a href="#additional-payment-form">Дополнительная выплата</a></li>
           <li><a href="#manual-entries">История ручных записей</a></li>
@@ -52,7 +52,27 @@
     <div class="calculation-main">
       {% for section in sections %}
         <div class="card{% if section.corrections %} corrected-section{% endif %}" id="section-{{ section.code }}">
-      <h3>{{ section.title }} {% if section.corrections %}<span class="correction-badge">Есть корректировки</span>{% endif %}</h3>
+      <h3>{{ section.title }} {% if section.corrections %}<span class="correction-badge">Есть корректировки</span>{% endif %}{% if section.stale %}<span class="stale-badge">Требует пересчёта</span>{% endif %}</h3>
+      {% if section.stale %}
+      <div class="stale-preview">
+        <strong>Отчет обновлен. Текущие значения сохранены до подтверждения пересчёта.</strong>
+        {% if section.preview_error %}
+          <p>{{ section.preview_error }}</p>
+        {% elif section.preview %}
+          <table class="field-table">
+            <tr><th>Показатель</th><th>Сейчас</th><th>После пересчёта</th></tr>
+            {% for change in section.preview %}
+              <tr><td>{{ change.field }}</td><td>{{ change.old }}</td><td>{{ change.new }}</td></tr>
+            {% endfor %}
+          </table>
+        {% else %}
+          <p>Числовые значения раздела не изменились; обновится источник данных.</p>
+        {% endif %}
+        <form method="post" action="/calculations/{{ calculation.id }}/sections/{{ section.code }}/refresh">
+          <button type="submit" {% if section.preview_error %}disabled{% endif %}>Пересчитать этот раздел</button>
+        </form>
+      </div>
+      {% endif %}
       {% if section.corrections %}
       <div class="correction-notice">
         <strong>{% if section.code == 'debt' %}Корректировки суммы ПДЗ{% elif section.code == 'key_clients_profit' %}Прибыль, введённая вручную{% else %}Ручные корректировки{% endif %}</strong>
@@ -261,6 +281,9 @@
 <style>
   .corrected-section { border-left: 4px solid #b77912; }
   .correction-badge { display: inline-block; padding: 3px 7px; border-radius: 5px; background: #fff0c2; color: #684400; font-size: 12px; font-weight: 600; vertical-align: middle; }
+  .stale-badge { display: inline-block; margin-left: 6px; padding: 3px 8px; border-radius: 5px; background: #ffe1d9; color: #8b2d1c; font-size: 12px; font-weight: 700; vertical-align: middle; }
+  .stale-preview { margin: 12px 0 18px; padding: 14px; border: 1px solid #e6b8a8; border-radius: 10px; background: #fff8f5; }
+  .stale-preview form { margin-top: 12px; }
   .correction-notice { padding: 12px 16px; margin-bottom: 16px; background: #fff8e5; border: 1px solid #ead19a; border-radius: 8px; overflow-wrap: anywhere; }
   .correction-notice ul { margin: 8px 0; padding-left: 20px; }
 </style>

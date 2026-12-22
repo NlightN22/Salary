@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from generators.chief_pdf_generator import generate_chief_pdf
-from generators.pdf_generator import generate_pdf, money as pdf_money
+from generators.pdf_generator import generate_pdf, money as pdf_money, section_heading
 from reportlab.platypus import Paragraph, Table
 from reportlab.lib.styles import getSampleStyleSheet
 
@@ -102,8 +102,9 @@ def test_manager_pdf_generator_creates_readable_file(tmp_path):
     pdf = tmp_path / "manager.pdf"
     generate_pdf(pdf, report["employee"], report["profit"], report["brand"], report["debt"],
                  report["cycle"], report["communications"], report["timesheet"],
-                 report["additional_payments"], 2026, 1)
+                 report["additional_payments"], 2026, 1, stale_sections={"cycle"})
     assert pdf.read_bytes().startswith(b"%PDF")
+    assert "Требует пересчёта" in section_heading("6. Цикл сделки", "cycle", {"cycle"})
 
 
 def test_chief_pdf_covers_enabled_and_disabled_optional_tables(tmp_path):

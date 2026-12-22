@@ -1,4 +1,5 @@
 from io import BytesIO
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -101,7 +102,9 @@ def test_manual_survives_recalculation_and_upload(db, tmp_path, monkeypatch):
     upload_report_to_period_api(db, period, "profit", UploadFile(filename="profit.xlsx", file=BytesIO(b"bad")))
     db.refresh(manual)
     assert path.exists() and load_snapshot(manual)["report_type"] == "manual"
-    assert db.query(Calculation).filter_by(period_id=period.id).count() == 1
+    assert db.query(Calculation).filter_by(period_id=period.id).count() == 2
+    automatic = db.query(Calculation).filter_by(period_id=period.id).filter(Calculation.id != manual.id).one()
+    assert "profit" in json.loads(automatic.stale_sections_json)
     remove_period_calculations(db, period)
     db.commit()
     assert db.query(Calculation).filter_by(period_id=period.id).count() == 0

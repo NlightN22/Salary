@@ -55,7 +55,7 @@ def _keep_headings_with_tables(story):
             section_started = False
 
 
-def generate_chief_pdf(pdf_path, report, year, month):
+def generate_chief_pdf(pdf_path, report, year, month, stale_sections=()):
     doc = SimpleDocTemplate(str(pdf_path), leftMargin=15 * mm, rightMargin=15 * mm,
                             topMargin=15 * mm, bottomMargin=15 * mm)
     styles = getSampleStyleSheet()
@@ -85,6 +85,16 @@ def generate_chief_pdf(pdf_path, report, year, month):
         Paragraph(f"Расчёт руководителя B2B-направления за {MONTHS[month]} {year} года", styles["Title"]),
         Paragraph(report["employee"], styles["Heading1"]), Spacer(1, 8),
     ]
+    if stale_sections:
+        stale_titles = {
+            "profit": "Доход и KPI", "zic": "Бонус KPI ZIC", "other": "Другие KPI",
+            "debt": "ПДЗ", "cycle": "Цикл сделки", "timesheet": "Оклад",
+        }
+        labels = ", ".join(stale_titles.get(section, section) for section in sorted(stale_sections))
+        story.append(Paragraph(
+            f'<font color="#a13a20"><b>Требует пересчёта: {labels}</b></font>',
+            styles["BodyText"],
+        ))
     profit, kpi = report["profit"], report["profit"]["kpi"]
     profit_rows = [
         ["Показатель", "Значение"],
@@ -118,13 +128,13 @@ def generate_chief_pdf(pdf_path, report, year, month):
         ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#E2F0D9")),
         ("TEXTCOLOR", (0, -1), (-1, -1), colors.darkgreen),
     ]))
-    story += [Paragraph("1. Доход", styles["Heading2"]), Paragraph(
+    story += [Paragraph(_section_heading("1. Доход", "profit", stale_sections), styles["Heading2"]), Paragraph(
         "Итоговый KPI складывается из выполнения плана по доходу с весом 60% и "
         "отношения текущей рентабельности к базовой рентабельности с весом 40%. "
         "Полученный процент умножается на базовый размер KPI.", styles["BodyText"]),
         Spacer(1, 4), profit_table, Spacer(1, 6)]
     cycle = report["cycle"]
-    story += [Paragraph("2. Цикл сделки", styles["Heading2"]), Paragraph(
+    story += [Paragraph(_section_heading("2. Цикл сделки", "cycle", stale_sections), styles["Heading2"]), Paragraph(
         "Показатель отражает скорость прохождения сделок по воронке продаж. Для расчёта "
         "определяется средний цикл успешно завершённых сделок («Отгрузка и доставка») и "
         "средний возраст текущих активных сделок. Чем быстрее текущие сделки проходят "
@@ -139,7 +149,7 @@ def generate_chief_pdf(pdf_path, report, year, month):
         ["Размер бонуса", money(cycle["bonus"])],
     ], [95 * mm, 55 * mm], "#FFF2CC"), Spacer(1, 6)]
     zic = report["zic"]
-    story += [Paragraph("3. ZIC", styles["Heading2"]), _table([
+    story += [Paragraph(_section_heading("3. ZIC", "zic", stale_sections), styles["Heading2"]), _table([
         ["Показатель", "План", "Факт", "% выполнения", "Стоимость KPI", "Бонус"],
         [zic["brand"], money(zic["plan"]), money(zic["fact"]), f'{zic["percent"]:.2f}%',
          money(zic["bonus_base"]), money(zic["bonus"])],
@@ -151,7 +161,7 @@ def generate_chief_pdf(pdf_path, report, year, month):
     other_rows += [["ИТОГО", "", "", f'{other["percent"]:.2f}%'],
                    ["К расчёту", "", "", f'{other["calculation_percent"]:.2f}%'],
                    ["Бонус", "", money(other["bonus_base"]), money(other["bonus"])]]
-    story += [Paragraph("4. Спец продукты", styles["Heading2"]), Paragraph(
+    story += [Paragraph(_section_heading("4. Спец продукты", "other", stale_sections), styles["Heading2"]), Paragraph(
         "Итоговый показатель определяется как сумма выполнения KPI с учётом установленных весов. "
         "Если выполнение превышает 120%, к расчёту принимается 120%. "
         "Если выполнение ниже 50%, результат умножается на коэффициент 0,8. В остальных "
@@ -159,7 +169,7 @@ def generate_chief_pdf(pdf_path, report, year, month):
         "на базовый размер бонуса.",
         styles["BodyText"]), Spacer(1, 4), _table(other_rows, header_color="#C6E0B4"), Spacer(1, 6)]
     debt = report["debt"]
-    story += [Paragraph("5. Просроченная дебиторская задолженность", styles["Heading2"]),
+    story += [Paragraph(_section_heading("5. Просроченная дебиторская задолженность", "debt", stale_sections), styles["Heading2"]),
               Paragraph("Общая ПДЗ определяется на конец отчётного месяца. Ответственность "
                         "рассчитывается аналогично менеджерам и вычитается из премии.", styles["BodyText"]),
               Spacer(1, 4), _table([["Показатель", "Значение"],
@@ -216,7 +226,7 @@ def generate_chief_pdf(pdf_path, report, year, month):
                         "(добывающие компании, крупные производители).", styles["BodyText"]),
               Spacer(1, 4), _table(key_client_rows, [75 * mm, 40 * mm, 40 * mm], "#D9EAD3")]
     timesheet = report["timesheet"]
-    story += [Paragraph("8. Оклад", styles["Heading2"]), _table([
+    story += [Paragraph(_section_heading("8. Оклад", "timesheet", stale_sections), styles["Heading2"]), _table([
         ["Отработано часов", "Оклад"], [f'{timesheet["hours"]:.2f}', money(timesheet["salary"])],
     ], header_color="#D9E1F2"), Spacer(1, 6)]
     additional_payments = report["additional_payments"]
@@ -256,3 +266,9 @@ def generate_chief_pdf(pdf_path, report, year, month):
     story += [Paragraph("10. Итоговый расчёт", styles["Heading2"]), total_table]
     _keep_headings_with_tables(story)
     doc.build(story)
+
+
+def _section_heading(title, section, stale_sections):
+    if section in stale_sections:
+        return f'{title} <font color="#b45309">— Требует пересчёта</font>'
+    return title

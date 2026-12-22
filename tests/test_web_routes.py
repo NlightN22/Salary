@@ -201,7 +201,7 @@ def test_period_reports_can_be_deleted_one_or_all(tmp_path):
         assert deleted_one.headers["location"].endswith("#reports")
         assert not first_report_path.exists()
         assert remaining_report_path.exists()
-        assert not auto_pdf.exists()
+        assert auto_pdf.exists()
         assert manual_pdf.exists()
 
         deleted_all = client.post(f"{period_url}/reports/delete")
@@ -209,11 +209,14 @@ def test_period_reports_can_be_deleted_one_or_all(tmp_path):
         db = SessionLocal()
         period = db.query(Period).filter_by(year=year, month=2).one()
         assert period.reports == []
-        assert len(period.calculations) == 1
-        assert period.calculations[0].snapshot_json == json.dumps({"report_type": "manual"})
+        assert len(period.calculations) == 2
+        automatic = next(item for item in period.calculations if json.loads(item.snapshot_json).get("report_type") == "manager")
+        assert "profit" in json.loads(automatic.stale_sections_json)
+        assert any(json.loads(item.snapshot_json).get("report_type") == "manual" for item in period.calculations)
         db.close()
         assert not remaining_report_path.exists()
         assert manual_pdf.exists()
+        assert auto_pdf.exists()
         assert client.post(f"{period_url}/reports/delete").status_code == 303
 
 
