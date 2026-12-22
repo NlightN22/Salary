@@ -19,6 +19,7 @@ class CycleParser:
         "опытно-производственные испытания",
         "первичный контакт",
     }
+    OTHER_STAGES = {"отказ"}
 
     def __init__(self, df: pd.DataFrame):
 
@@ -127,17 +128,10 @@ class CycleParser:
         month,
     ):
 
-        surname = (
-            employee.split()[0]
-            .strip()
-            .lower()
-        )
-
-        name = (
-            employee.split()[1]
-            .strip()
-            .lower()
-        )
+        employee_tokens = self._normalise_tokens(employee)
+        if len(employee_tokens) < 2:
+            return self._empty_result()
+        employee_tokens = set(employee_tokens[:2])
 
         last_day = monthrange(
             year,
@@ -171,51 +165,28 @@ class CycleParser:
             # Нашли сотрудника
             # ==========================================
 
-            if (
-                lower_value.startswith(
-                    ">> группа:"
-                )
-                and surname in lower_value
-                and name in lower_value
-            ):
+            if lower_value.startswith(">> группа:"):
+                group_name = lower_value.removeprefix(">> группа:").strip()
+                if "(" in group_name:
+                    group_name = group_name.split("(", 1)[0].strip()
+                normalised_group = set(self._normalise_tokens(group_name))
+                if group_name in self.PLAN_STAGES | self.FACT_STAGES | self.OTHER_STAGES:
+                    current_stage = group_name if employee_found else None
+                    continue
 
-                employee_found = True
+                # CRM stage labels may be unknown (for example, a newly added
+                # one-word stage). Employee group headers contain at least a
+                # surname and given name; don't treat a single stage label as
+                # the next employee boundary.
+                if employee_found and len(self._normalise_tokens(group_name)) >= 2:
+                    # A new employee group closes the previous employee's section.
+                    break
+                if employee_tokens.issubset(normalised_group):
+                    employee_found = True
                 current_stage = None
-
                 continue
 
             if not employee_found:
-                continue
-
-            # ==========================================
-            # Новый раздел
-            # ==========================================
-
-            if (
-                lower_value.startswith(
-                    ">> группа:"
-                )
-            ):
-
-                stage_name = (
-                    lower_value
-                    .replace(
-                        ">> группа:",
-                        ""
-                    )
-                    .strip()
-                )
-
-                if "(" in stage_name:
-
-                    stage_name = (
-                        stage_name
-                        .split("(")[0]
-                        .strip()
-                    )
-
-                current_stage = stage_name
-
                 continue
 
             # ==========================================
@@ -280,6 +251,9 @@ class CycleParser:
 
                 if days >= 0:
                     fact_days.append(days)
+
+        if not employee_found:
+            return self._empty_result()
 
         # ==============================================
         # Средние значения
@@ -355,4 +329,21 @@ class CycleParser:
             "fact_days_sum": sum(
                 fact_days
             ),
+        }
+
+    @staticmethod
+    def _normalise_tokens(value):
+        return [token.casefold().replace("ё", "е") for token in str(value).split()]
+
+    @staticmethod
+    def _empty_result():
+        return {
+            "plan": 0,
+            "fact": 0,
+            "ratio": 0,
+            "bonus": 0,
+            "plan_count": 0,
+            "fact_count": 0,
+            "plan_days_sum": 0,
+            "fact_days_sum": 0,
         }

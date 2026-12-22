@@ -127,6 +127,41 @@ def test_cycle_parser_counts_plan_and_fact_rows():
     assert result["bonus"] > 0
 
 
+def test_cycle_parser_stops_at_next_employee_group():
+    frame = pd.DataFrame({
+        "Сделки": [
+            ">> Группа: Иванов Иван (2)",
+            ">> Группа: Отгрузка и доставка (1)", "Сделка Ивана",
+            ">> Группа: Отказ (1)", "Отказанная сделка",
+            ">> Группа: Петров Петр (2)",
+            ">> Группа: Отгрузка и доставка (1)", "Сделка Петра",
+            ">> Группа: Первичный контакт (1)", "Новая сделка Петра",
+        ],
+        "Дата первичного контакта": [None, None, "01.01.2026", None, "01.01.2020", None, None,
+                                     "01.01.2026", "01.01.2026", "01.01.2026"],
+        "Дата последнего изменения": [None, None, "11.01.2026", None, "01.01.2026", None, None,
+                                      "01.01.2026", None, None],
+    })
+
+    result = CycleParser(frame).get_cycle_data("Иванов Иван Иванович", 2026, 1)
+
+    assert result["plan_count"] == 1
+    assert result["fact_count"] == 0
+    assert result["plan_days_sum"] == 10
+
+
+def test_cycle_parser_matches_reversed_name_order_and_yo_e():
+    frame = pd.DataFrame({
+        "Сделки": [">> Группа: Артем Семенов", ">> Группа: Отгрузка и доставка", "Сделка"],
+        "Дата первичного контакта": [None, None, "01.01.2026"],
+        "Дата последнего изменения": [None, None, "11.01.2026"],
+    })
+    result = CycleParser(frame).get_cycle_data("Семёнов Артём Иванович", 2026, 1)
+
+    assert result["plan_count"] == 1
+    assert result["plan_days_sum"] == 10
+
+
 @pytest.mark.parametrize(
     "columns",
     [
