@@ -43,7 +43,10 @@ CHIEF_EMPLOYEE = "Погорельцев Роман Олегович"
 
 # KPI руководителя
 CHIEF_PROFIT_BONUS_BASE = 10000
-CHIEF_PROFITABILITY_BASE_PERCENT = 18.03
+CHIEF_PROFIT_MAX_RATIO = 2.0  # потолок итогового выполнения по прибыли: 200%
+# Плановая маржа = 22/122 ≈ 18,0328% (эталон: расчётка руководителя). Не округлять до 18,03.
+CHIEF_PROFITABILITY_BASE_FRACTION = (22, 122)
+CHIEF_PROFITABILITY_BASE_PERCENT = 100 * 22 / 122
 CHIEF_INCOME_WEIGHT = 0.6
 CHIEF_PROFITABILITY_WEIGHT = 0.4
 CHIEF_CYCLE_BONUS_BASE = 50000

@@ -124,7 +124,7 @@ class DebtParser:
         }
 
     def get_direction_data(self, threshold=100000):
-        total = 0.0
+        total = Decimal(0)
         large_items = []
 
         for _, row in self.df.iterrows():
@@ -134,7 +134,7 @@ class DebtParser:
                 overdue = float(row.iloc[self.overdue_col])
             except (TypeError, ValueError):
                 continue
-            total += overdue
+            total += dec(overdue)
             if overdue < threshold:
                 continue
 
@@ -150,7 +150,7 @@ class DebtParser:
             })
 
         return {
-            "total": total,
+            "total": float(total),
             "large_items": large_items,
             "contractor_column_found": self.contractor_col is not None,
         }

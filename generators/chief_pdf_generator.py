@@ -8,6 +8,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from services.payroll_math import additional_total_exact, chief_totals
 from services.report_naming import MONTHS
 from services.rounding import format_money, round_half_up
 from generators.debt_adjustments import debt_adjustment_table
@@ -121,20 +122,20 @@ def generate_chief_pdf(pdf_path, report, year, month):
     story += [Paragraph("1. Доход", styles["Heading2"]), Paragraph(
         "Итоговый KPI складывается из выполнения плана по доходу с весом 60% и "
         "отношения текущей рентабельности к базовой рентабельности с весом 40%. "
-        "Полученный процент умножается на базовый размер KPI.", styles["BodyText"]),
+        "Итоговое выполнение не может превышать 200%. Полученный процент умножается на базовый размер KPI.", styles["BodyText"]),
         Spacer(1, 4), profit_table, Spacer(1, 6)]
     cycle = report["cycle"]
     story += [Paragraph("2. Цикл сделки", styles["Heading2"]), Paragraph(
-        "Показатель отражает скорость прохождения сделок по воронке продаж. Для расчёта "
-        "определяется средний цикл успешно завершённых сделок («Отгрузка и доставка») и "
-        "средний возраст текущих активных сделок. Чем быстрее текущие сделки проходят "
-        "этапы относительно исторического цикла, тем выше бонус.", styles["BodyText"]), Spacer(1, 4), _table([
+        "Показатель отражает скорость прохождения сделок по воронке продаж. План и факт "
+        "руководителя — среднее арифметическое плана и факта цикла сделки менеджеров. "
+        "Соотношение план / факт ограничивается границами 30–120%.", styles["BodyText"]), Spacer(1, 4), _table([
         ["Показатель", "Значение"],
         ["Сделок в расчете плана", str(cycle["plan_count"])],
         ["Сделок в расчете факта", str(cycle["fact_count"])],
         ["Цикл сделки, план", f'{cycle["plan"]:.2f} дн.'],
         ["Цикл сделки, факт", f'{cycle["fact"]:.2f} дн.'],
-        ["Соотношение", f'{cycle["ratio"] * 100:.2f}%'],
+        ["Соотношение план / факт", f'{cycle["ratio"] * 100:.2f}%'],
+        ["Соотношение с учётом границ 30–120%", f'{cycle.get("ratio_applied", cycle["ratio"]) * 100:.2f}%'],
         ["Базовый размер бонуса", money(cycle["bonus_base"])],
         ["Размер бонуса", money(cycle["bonus"])],
     ], [95 * mm, 55 * mm], "#FFF2CC"), Spacer(1, 6)]
@@ -231,12 +232,11 @@ def generate_chief_pdf(pdf_path, report, year, month):
     ] for item in additional_payments["items"]]
     story += [Paragraph("9. Дополнительные выплаты", styles["Heading2"]),
               _table(additional_rows, [105 * mm, 45 * mm], "#E4DFEC"), Spacer(1, 6)]
-    total_bonus = round_half_up(
-        kpi["bonus"] + cycle["bonus"] + zic["bonus"] + other["bonus"]
-        + lukoil["bonus"] + key_clients["bonus"] + additional_total
-        - debt["responsibility"]
+    totals = chief_totals(
+        kpi, cycle, zic, other, lukoil, key_clients, debt, timesheet,
+        additional_total_exact(additional_payments.get("items", [])),
     )
-    salary_total = round_half_up(total_bonus + timesheet["salary"])
+    total_bonus, salary_total = totals["total_bonus"], totals["salary_total"]
     total_table = _table([
         ["Показатель", "Сумма"], ["Бонус за прибыль", money(kpi["bonus"])],
         ["Бонус за цикл сделки", money(cycle["bonus"])], ["Бонус ZIC", money(zic["bonus"])],
@@ -244,8 +244,10 @@ def generate_chief_pdf(pdf_path, report, year, month):
         ["Чистая прибыль по ключевым клиентам", money(key_clients["bonus"])],
         ["Дополнительные выплаты", money(additional_total)],
         ["Ответственность за ПДЗ", "-" + money(debt["responsibility"])],
-        ["ИТОГО, премия", money(total_bonus)],
-        ["Оклад", money(timesheet["salary"])], ["Размер заработной платы", money(salary_total)],
+        ["ИТОГО, премия за месяц к выплате (в бухгалтерию)", money(total_bonus)],
+        ["Часовая ставка, руб./час (для информации)", money(timesheet["hour_rate"]) if timesheet.get("hour_rate") is not None else ""],
+        ["Оклад (для информации)", money(timesheet["salary"])],
+        ["Общая сумма с окладной частью (для информации)", money(salary_total)],
     ], [100 * mm, 50 * mm], "#A9D18E")
     total_table.setStyle(TableStyle([
         ("BACKGROUND", (0, -3), (-1, -3), colors.Color(1, 0.9, 0.9)),

@@ -133,3 +133,31 @@ def manager_totals(profit, brand, debt, cycle, timesheet, additional_total) -> d
         "total_bonus": round_half_up(premium),
         "salary_total": round_half_up(premium + salary),
     }
+
+
+def chief_special_ratio(total_ratio: Decimal) -> Decimal:
+    """Руководитель, «Спец. продукты»!G8: выше 120% — 120%; ниже 50% — коэффициент 0,8."""
+    if total_ratio > dec(OTHER_KPI_MAX_RATIO):
+        return dec(OTHER_KPI_MAX_RATIO)
+    if total_ratio < dec(OTHER_KPI_MIN_RATIO):
+        return total_ratio * dec("0.8")
+    return total_ratio
+
+
+def chief_totals(kpi, cycle, zic, other, lukoil, key_clients, debt, timesheet, additional_total) -> dict:
+    """Премия и общая сумма руководителя (ячейки H12, H20 и H19 расчётки)."""
+    premium = (
+        exact_amount(kpi, "bonus")
+        + exact_amount(cycle, "bonus")
+        + exact_amount(zic, "bonus")
+        + exact_amount(other, "bonus")
+        + exact_amount(lukoil, "bonus")
+        + exact_amount(key_clients, "bonus")
+        + dec(additional_total)
+        - dec(debt["responsibility"])
+    )
+    salary = exact_amount(timesheet, "salary")
+    return {
+        "total_bonus": round_half_up(premium),
+        "salary_total": round_half_up(premium + salary),
+    }

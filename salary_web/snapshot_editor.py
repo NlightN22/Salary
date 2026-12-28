@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from generators.chief_pdf_generator import generate_chief_pdf
 from generators.pdf_generator import generate_pdf
 from generators.manual_pdf_generator import generate_manual_pdf
-from services.payroll_math import additional_total_exact, dec, manager_totals
+from services.payroll_math import additional_total_exact, chief_totals, dec, manager_totals
 from services.report_naming import report_stem
 from services.rounding import round_half_up
 from directions.b2b.config import OVERDUE_DEBT_PERCENT, CHIEF_OVERDUE_DEBT_PERCENT
@@ -174,7 +174,7 @@ def _normalize_key_clients_profit(report: dict) -> None:
         if item.get("profit") is not None:
             item["bonus"] = _key_client_bonus(section, float(item["profit"]))
     section["items"] = filled_items or [{"client": "", "profit": None, "bonus": None}]
-    section["bonus"] = round_half_up(sum(float(item.get("bonus") or 0) for item in filled_items))
+    _set_key_clients_bonus(section, filled_items)
 
 
 def _normalize_chief_lukoil(report: dict) -> None:
@@ -233,7 +233,7 @@ def append_key_client_profit(
     bonus = _key_client_bonus(section, profit)
     filled_items.append({"client": client.strip(), "profit": profit, "bonus": bonus})
     section["items"] = filled_items
-    section["bonus"] = round_half_up(sum(float(item.get("bonus") or 0) for item in filled_items))
+    _set_key_clients_bonus(section, filled_items)
     save_snapshot(calculation, report)
 
 
@@ -258,11 +258,7 @@ def update_key_client_profit(
         "profit": new_profit,
         "bonus": _key_client_bonus(section, new_profit),
     })
-    section["bonus"] = round_half_up(sum(
-        float(candidate.get("bonus") or 0)
-        for candidate in section["items"]
-        if _key_client_item_filled(candidate)
-    ))
+    _set_key_clients_bonus(section, [c for c in section["items"] if _key_client_item_filled(c)])
     save_snapshot(calculation, report)
 
 
@@ -279,8 +275,19 @@ def remove_key_client_profit(
         items.remove(item)
     filled_items = [candidate for candidate in items if _key_client_item_filled(candidate)]
     section["items"] = filled_items or [{"client": "", "profit": None, "bonus": None}]
-    section["bonus"] = round_half_up(sum(float(candidate.get("bonus") or 0) for candidate in filled_items))
+    _set_key_clients_bonus(section, filled_items)
     save_snapshot(calculation, report)
+
+
+def _set_key_clients_bonus(section: dict, items: list[dict]) -> None:
+    """Бонус по ключевым клиентам: сумма без промежуточных округлений (как в расчётке), показ — до копеек."""
+    rate = dec(section.get("bonus_percent") or 0)
+    exact = sum(
+        (dec(item["profit"]) * rate for item in items if item.get("profit") is not None),
+        dec(0),
+    )
+    section["bonus"] = round_half_up(exact)
+    section["bonus_exact"] = float(exact)
 
 
 def _key_client_bonus(section: dict, profit: float) -> float:
@@ -489,10 +496,7 @@ def _recalculate_debt_adjustments(report: dict) -> None:
     debt["total"] = round_half_up(float(debt["original_total"]) + debt["adjustment_total"])
     is_chief = report.get("report_type") == "chief"
     rate = debt.get("responsibility_percent", CHIEF_OVERDUE_DEBT_PERCENT) if is_chief else OVERDUE_DEBT_PERCENT
-    if is_chief:
-        debt["responsibility"] = round(debt["total"] * rate, 2)
-    else:
-        debt["responsibility"] = float(dec(debt["total"]) * dec(rate))
+    debt["responsibility"] = float(dec(debt["total"]) * dec(rate))
     sales = float(report.get("profit", {}).get("sales") or 0)
     debt["ratio"] = debt["total"] / sales * 100 if sales > 0 else 0
 
@@ -512,15 +516,10 @@ def _recalculate_manager_totals(report: dict) -> None:
 
 
 def _recalculate_chief_totals(report: dict) -> None:
-    total_bonus = round_half_up(
-        float(report["profit"]["kpi"]["bonus"])
-        + float(report["cycle"]["bonus"])
-        + float(report["zic"]["bonus"])
-        + float(report["other"]["bonus"])
-        + float(report["lukoil"]["bonus"])
-        + float(report["key_clients_profit"]["bonus"])
-        + float(report["additional_payments"]["total"])
-        - float(report["debt"]["responsibility"])
+    totals = chief_totals(
+        report["profit"]["kpi"], report["cycle"], report["zic"], report["other"],
+        report["lukoil"], report["key_clients_profit"], report["debt"], report["timesheet"],
+        additional_total_exact(report["additional_payments"]["items"]),
     )
-    report["total_bonus"] = total_bonus
-    report["salary_total"] = round_half_up(total_bonus + float(report["timesheet"]["salary"]))
+    report["total_bonus"] = totals["total_bonus"]
+    report["salary_total"] = totals["salary_total"]

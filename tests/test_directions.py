@@ -41,10 +41,10 @@ def test_chief_special_product_branches_and_totals(percent, expected):
     assert report["salary_total"] == report["total_bonus"] + 100
 
 
-def test_chief_handles_missing_cycle_data():
+def test_chief_without_manager_cycle_data_is_an_error():
     context = {"profit": Profit(), "brand": Brand(), "debt": Debt(), "timesheet": Timesheet()}
-    report = calculate_chief(context, [])
-    assert report["cycle"]["bonus"] == 0
+    with pytest.raises(ValueError, match="нет данных о плановом цикле"):
+        calculate_chief(context, [])
 
 
 def test_chief_skips_special_product_without_configured_weight():
@@ -55,7 +55,8 @@ def test_chief_skips_special_product_without_configured_weight():
                 {"brand": "В2В VegaOil", "percent": 100},
             ]}
     context = {"profit": Profit(), "brand": MixedBrand(), "debt": Debt(), "timesheet": Timesheet()}
-    assert len(calculate_chief(context, [])["other"]["items"]) == 1
+    managers = [{"cycle": {"plan_count": 1, "fact_count": 1, "plan_days_sum": 10, "fact_days_sum": 10}}]
+    assert len(calculate_chief(context, managers)["other"]["items"]) == 1
 
 
 def test_manager_calculation_intersects_sources_and_skips_chief(monkeypatch):

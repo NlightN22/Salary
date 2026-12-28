@@ -298,6 +298,13 @@ class BrandParser:
                 except (TypeError, ValueError):
                     return 0.0
 
+            def raw(index):
+                try:
+                    return float(row.iloc[index])
+                except (TypeError, ValueError):
+                    return 0.0
+
+            plan_raw, fact_raw = raw(5), raw(7)
             plan = number(5)
             fact = number(7)
 
@@ -305,7 +312,11 @@ class BrandParser:
                 "brand": str(name).strip(),
                 "plan": plan,
                 "fact": fact,
-                "percent": fact / plan * 100 if plan else 0.0,
+                # процент по исходным значениям, как в Excel
+                "percent": (
+                    float(dec(fact_raw) / dec(plan_raw) * 100)
+                    if plan_raw else 0.0
+                ),
             }
 
         return {"brand": kpi_part, "plan": 0.0, "fact": 0.0, "percent": 0.0}
