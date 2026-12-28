@@ -28,6 +28,12 @@ from services.rounding import format_money, round_half_up
 EMPLOYEE = "Тестов Тест Тестович"
 
 
+@pytest.fixture(autouse=True)
+def employee_hour_rate(monkeypatch):
+    """Ставка — обязательный входной параметр; для тестов задаётся явно."""
+    monkeypatch.setitem(config.EMPLOYEE_HOUR_RATES, EMPLOYEE, 322.59)
+
+
 def half_up(value: Fraction, places: int = 2) -> float:
     scale = 10 ** places
     scaled = value * scale
@@ -376,16 +382,31 @@ def test_salary_values(hours, expected):
     assert result["salary"] == half_up(exact)
 
 
-def test_individual_hour_rate_overrides_the_default(monkeypatch):
+def test_individual_hour_rate_is_taken_from_the_employee_parameters(monkeypatch):
     parser = TimesheetParser(pd.DataFrame([["Тестов Т.Т.", "10"]]))
     assert parser.get_data(EMPLOYEE)["salary"] == 3225.9
+    assert parser.get_data(EMPLOYEE)["hour_rate"] == 322.59
     monkeypatch.setitem(config.EMPLOYEE_HOUR_RATES, EMPLOYEE, 400.0)
     assert parser.get_data(EMPLOYEE)["salary"] == 4000.0
     assert parser.get_data(EMPLOYEE, hour_rate=500)["salary"] == 5000.0      # явная ставка важнее
 
 
-def test_no_individual_hour_rates_are_configured_without_a_confirmed_basis():
-    assert config.EMPLOYEE_HOUR_RATES == {}
+def test_missing_hour_rate_stops_the_calculation(monkeypatch):
+    monkeypatch.delitem(config.EMPLOYEE_HOUR_RATES, EMPLOYEE)
+    parser = TimesheetParser(pd.DataFrame([["Тестов Т.Т.", "10"]]))
+    with pytest.raises(ValueError, match="Не задана часовая ставка"):
+        parser.get_data(EMPLOYEE)
+
+
+def test_hour_rate_does_not_change_the_premium():
+    def premium_and_total(rate):
+        config.EMPLOYEE_HOUR_RATES[EMPLOYEE] = rate
+        report = full_report()
+        return report["total_bonus"], report["salary_total"], report["timesheet"]["salary"]
+
+    low, high = premium_and_total(100.0), premium_and_total(500.0)
+    assert low[0] == high[0] == 45000                 # премия к выплате не зависит от ставки
+    assert low[1] != high[1] and low[2] != high[2]    # меняются только оклад и сумма «с окладом»
 
 
 # --------------------------------------------------------------------------

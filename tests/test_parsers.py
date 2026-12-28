@@ -59,13 +59,15 @@ def test_timesheet_accepts_comma_decimal_and_multiline_cell():
         "hours": 160.5,
         "salary": 1605.0,
         "salary_exact": 1605.0,
+        "hour_rate": 10,
     }
 
 
 def test_timesheet_returns_zero_for_missing_or_invalid_employee():
     parser = TimesheetParser(pd.DataFrame([["Иванов И.И.", "bad"]]))
-    assert parser.get_data("Один") == {"hours": 0, "salary": 0, "salary_exact": 0.0}
-    assert parser.get_data("Петров Петр") == {"hours": 0, "salary": 0, "salary_exact": 0.0}
+    empty = {"hours": 0, "salary": 0, "salary_exact": 0.0, "hour_rate": 100}
+    assert parser.get_data("Один", hour_rate=100) == empty
+    assert parser.get_data("Петров Петр", hour_rate=100) == empty
 
 
 def brand_frame():

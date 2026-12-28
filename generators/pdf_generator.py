@@ -810,6 +810,11 @@ def generate_pdf(
             ],
 
             [
+                "Часовая ставка, руб./час (для информации)",
+                money(timesheet_data.get("hour_rate")),
+            ],
+
+            [
                 "Оклад",
                 money(
                     timesheet_data["salary"]

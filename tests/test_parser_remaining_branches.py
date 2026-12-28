@@ -98,4 +98,4 @@ def test_profit_every_branch(capsys):
 
 def test_timesheet_remaining_branches():
     df = pd.DataFrame([["Иванов И.", "bad"], ["Иванов Х.", "2"]])
-    assert TimesheetParser(df).get_data("Иванов Иван Иванович")["hours"] == 0
+    assert TimesheetParser(df).get_data("Иванов Иван Иванович", hour_rate=100)["hours"] == 0
