@@ -133,6 +133,7 @@ class BrandParser:
                 if pd.isna(percent):
                     percent = 0
 
+                raw_fact = float(fact)
                 plan = round_half_up(float(plan))
                 fact = round_half_up(float(fact))
                 percent = fact / plan * 100 if plan else 0
@@ -167,7 +168,7 @@ class BrandParser:
 
                 elif "лукойл" in kpi_name.lower():
 
-                    kg = fact
+                    kg = raw_fact
 
                     if kg < 500:
                         rate = 0
@@ -178,10 +179,12 @@ class BrandParser:
                     elif kg < 5000:
                         rate = 8
 
-                    else:
+                    elif kg >= 5000:
                         rate = 10
+                    else:
+                        rate = 0
 
-                    lukoil_bonus = round_half_up(kg * rate)
+                    lukoil_bonus = round_half_up(min(kg * rate, 50000))
 
                     lukoil = {
                         "kg": kg,
@@ -201,13 +204,13 @@ class BrandParser:
                     name = kpi_name.lower()
 
                     if "поляр" in name:
-                        weight = 22.5
+                        weight = OTHER_KPI_WEIGHTS["В2В Полярная Звезда"]
 
                     elif "vega" in name:
-                        weight = 50.0
+                        weight = OTHER_KPI_WEIGHTS["В2В VegaOil"]
 
                     elif "gsk" in name:
-                        weight = 27.5
+                        weight = OTHER_KPI_WEIGHTS["B2B GSK"]
 
                     else:
                         weight = 0
@@ -244,7 +247,7 @@ class BrandParser:
         if other_ratio > 1.2:
             other_ratio = 1.2
 
-        elif other_ratio < 0.1:
+        elif other_ratio < 0.5:
             other_ratio = 0
 
         other_bonus_total = round_half_up(

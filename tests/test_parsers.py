@@ -7,6 +7,7 @@ from parsers.comm_parser import CommParser
 from parsers.cycle_parser import CycleParser
 from parsers.profit_parser import ProfitParser
 from parsers.timesheet_parser import TimesheetParser
+from services.cycle_bonus import cycle_multipliers
 
 
 def profit_frame():
@@ -61,6 +62,15 @@ def test_timesheet_accepts_comma_decimal_and_multiline_cell():
     }
 
 
+@pytest.mark.parametrize(
+    ("hours", "expected"),
+    [(188.5, 60808.22), (193.5, 62421.17)],
+)
+def test_timesheet_salary_uses_excel_half_up_rounding(hours, expected):
+    parser = TimesheetParser(pd.DataFrame([["Иванов И.И.", str(hours)]]))
+    assert parser.get_data("Иванов Иван Иванович")['salary'] == expected
+
+
 def test_timesheet_returns_zero_for_missing_or_invalid_employee():
     parser = TimesheetParser(pd.DataFrame([["Иванов И.И.", "bad"]]))
     assert parser.get_data("Один") == {"hours": 0, "salary": 0}
@@ -85,8 +95,40 @@ def test_brand_parser_calculates_all_kpi_groups():
     result = parser.get_employee_kpi("Иванов Иван Иванович")
     assert result["zic"][0]["percent"] == 50
     assert result["lukoil"] == {"kg": 2000.0, "rate": 8, "bonus": 16000.0}
-    assert {item["weight"] for item in result["other"]} == {22.5, 50.0, 27.5}
+    assert {item["weight"] for item in result["other"]} == {23.0, 50.0, 27.0}
     assert result["bonus_total"] > 0
+
+
+@pytest.mark.parametrize(
+    "employee",
+    ["Иванов Иван Иванович", "Провальный Александр Игоревич"],
+)
+@pytest.mark.parametrize(
+    ("kpi", "fact", "expected"),
+    [("VEGA", 99, 0), ("VEGA", 100, 15000)],
+)
+def test_brand_parser_uses_excel_50_percent_special_product_threshold(employee, kpi, fact, expected):
+    frame = brand_frame()
+    frame.iloc[0, 0] = employee
+    frame.iloc[3:, 7] = 0
+    row_index = next(i for i, row in frame.iterrows() if row.iloc[3] == kpi)
+    frame.iloc[row_index, 7] = fact
+    result = BrandParser(frame).get_employee_kpi(employee)
+    assert result["other_bonus_total"] == expected
+
+
+@pytest.mark.parametrize(
+    ("kg", "rate", "bonus"),
+    [(4999, 8, 39992), (4999.5, 8, 39996), (4999.99, 8, 39999.92),
+     (4999.999, 8, 39999.99),
+     (5000, 10, 50000), (6000, 10, 50000)],
+)
+def test_lukoil_has_no_gap_before_5000_and_keeps_excel_tiers(kg, rate, bonus):
+    frame = brand_frame()
+    frame.iloc[2, 7] = kg
+    result = BrandParser(frame).get_employee_kpi("Иванов Иван Иванович")
+    assert result["lukoil"]["rate"] == rate
+    assert result["lukoil"]["bonus"] == bonus
 
 
 def test_brand_parser_caps_and_floors_other_kpi_ratio():
@@ -125,6 +167,27 @@ def test_cycle_parser_counts_plan_and_fact_rows():
     assert result["plan_count"] == 2
     assert result["fact_count"] == 1
     assert result["bonus"] > 0
+    assert result["calculation_ratio"] == result["ratio"]
+
+
+@pytest.mark.parametrize(
+    ("plan", "fact", "ratio", "calculation_ratio", "bonus"),
+    [
+        (20, 100, 0.2, 0.3, 6000),
+        (30, 100, 0.3, 0.3, 6000),
+        (50, 100, 0.5, 0.5, 10000),
+        (120, 100, 1.2, 1.2, 24000),
+        (130, 100, 1.3, 1.2, 24000),
+        (20, 0, 0, 0.3, 6000),
+    ],
+)
+def test_cycle_bonus_uses_excel_multiplier_limits(plan, fact, ratio, calculation_ratio, bonus):
+    raw, applied = cycle_multipliers(plan, fact)
+    assert raw == ratio
+    assert applied == calculation_ratio
+    from directions.b2b.config import CYCLE_BONUS_BASE
+    from services.rounding import round_half_up
+    assert round_half_up(applied * CYCLE_BONUS_BASE) == bonus
 
 
 @pytest.mark.parametrize(
@@ -209,4 +272,5 @@ def test_cycle_date_variants_invalid_and_zero_fact():
     assert parser._parse_date("01.01.2026 12:00:00").year == 2026
     assert parser._parse_date("2026-01-01 12:00:00").year == 2026
     result = parser.get_cycle_data("Иванов Иван Иванович", 2026, 1)
-    assert result["fact"] == 0 and result["bonus"] == 0
+    assert result["fact"] == 0 and result["calculation_ratio"] == 0.3
+    assert result["bonus"] == 6000

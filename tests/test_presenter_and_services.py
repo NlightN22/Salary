@@ -23,6 +23,13 @@ def test_presenter_formats_complete_manager_and_chief_snapshots():
     assert {section["code"] for section in sections} >= {"profit", "brand", "debt", "communications"}
     debt = next(section for section in sections if section["code"] == "debt")
     assert debt["debt_large_items"][0]["contractor"] == "Клиент <А>"
+    cycle = next(section for section in sections if section["code"] == "cycle")
+    assert "плановый цикл делится на фактический" in cycle["description"]
+    assert "Базовая премия менеджера — 20 000 ₽" in cycle["description"]
+    assert "минимум 30% базы — 6 000 ₽" in cycle["description"]
+    assert "максимум 120% базы — 24 000 ₽" in cycle["description"]
+    assert "80% дают 16 000 ₽" in cycle["description"]
+    assert "фактический цикл не рассчитан" not in cycle["description"]
     assert any(row["style"] == "salary" for row in build_final_summary_rows(manager))
 
     chief = chief_report()
@@ -31,6 +38,10 @@ def test_presenter_formats_complete_manager_and_chief_snapshots():
     assert lukoil["hide_field_table"] and not lukoil["can_adjust"]
     clients = next(section for section in sections if section["code"] == "key_clients_profit")
     assert clients["key_client_items"][0]["profit"] == "100 000"
+    cycle = next(section for section in sections if section["code"] == "cycle")
+    assert "Базовая премия руководителя — 50 000 ₽" in cycle["description"]
+    assert "минимум 30% базы — 15 000 ₽" in cycle["description"]
+    assert "максимум 120% базы — 60 000 ₽" in cycle["description"]
     assert len(build_final_summary_rows(chief)) == 11
 
 

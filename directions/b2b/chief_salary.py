@@ -16,6 +16,7 @@ from directions.b2b.config import (
     CHIEF_ZIC_BONUS_BASE,
 )
 from services.rounding import round_half_up
+from services.cycle_bonus import cycle_multipliers
 
 
 def _scaled_bonus(percent, base):
@@ -48,13 +49,14 @@ def calculate_chief(context, manager_reports):
     cycle_count_fact = sum(item["cycle"]["fact_count"] for item in manager_reports)
     plan = sum(item["cycle"]["plan_days_sum"] for item in manager_reports) / cycle_count_plan if cycle_count_plan else 0
     fact = sum(item["cycle"]["fact_days_sum"] for item in manager_reports) / cycle_count_fact if cycle_count_fact else 0
-    plan = round_half_up(plan)
-    fact = round_half_up(fact)
-    cycle_ratio = plan / fact if fact else 0
+    plan = round_half_up(plan, 2)
+    fact = round_half_up(fact, 2)
+    cycle_ratio, calculation_ratio = cycle_multipliers(plan, fact)
     cycle = {
         "plan": plan, "fact": fact, "ratio": round(cycle_ratio, 4),
+        "calculation_ratio": round(calculation_ratio, 4),
         "bonus_base": CHIEF_CYCLE_BONUS_BASE,
-        "bonus": round_half_up(cycle_ratio * CHIEF_CYCLE_BONUS_BASE),
+        "bonus": round_half_up(calculation_ratio * CHIEF_CYCLE_BONUS_BASE),
         "plan_count": cycle_count_plan, "fact_count": cycle_count_fact,
     }
 
@@ -88,12 +90,7 @@ def calculate_chief(context, manager_reports):
         })
     total_percent = sum(item.get("weighted_percent", 0) for item in raw_other)
     raw_ratio = total_percent / 100
-    if raw_ratio > 1.2:
-        ratio = 1.2
-    elif raw_ratio < 0.5:
-        ratio = raw_ratio * 0.8
-    else:
-        ratio = raw_ratio
+    ratio = raw_ratio
     other = {
         "items": raw_other, "percent": round(total_percent, 2),
         "calculation_percent": round(ratio * 100, 2),

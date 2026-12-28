@@ -10,6 +10,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 
 from services.report_naming import MONTHS
 from services.rounding import round_half_up
+from directions.b2b.config import CHIEF_CYCLE_BONUS_BASE, CHIEF_HOUR_RATE
 from generators.debt_adjustments import debt_adjustment_table
 
 
@@ -128,16 +129,23 @@ def generate_chief_pdf(pdf_path, report, year, month):
         "Показатель отражает скорость прохождения сделок по воронке продаж. Для расчёта "
         "определяется средний цикл успешно завершённых сделок («Отгрузка и доставка») и "
         "средний возраст текущих активных сделок. Чем быстрее текущие сделки проходят "
-        "этапы относительно исторического цикла, тем выше бонус.", styles["BodyText"]), Spacer(1, 4), _table([
+        "этапы относительно исторического цикла, тем выше бонус. Множитель = плановый цикл ÷ "
+        "фактический: получается процент выполнения. Базовая премия руководителя — 50 000 рублей. "
+        "Этот процент умножается на базовую премию. "
+        "Если выполнение ниже 30%, выплачивается минимум 30% базы — 15 000 рублей. "
+        "Если выше 120%, выплачивается максимум 120% базы — 60 000 рублей. Между 30% и 120% "
+        "используется полученный процент: например, 80% дают 40 000 рублей.", styles["BodyText"]), Spacer(1, 4), _table([
         ["Показатель", "Значение"],
         ["Сделок в расчете плана", str(cycle["plan_count"])],
         ["Сделок в расчете факта", str(cycle["fact_count"])],
         ["Цикл сделки, план", f'{cycle["plan"]:.2f} дн.'],
         ["Цикл сделки, факт", f'{cycle["fact"]:.2f} дн.'],
-        ["Соотношение", f'{cycle["ratio"] * 100:.2f}%'],
+        ["Множитель (план ÷ факт)", f'{cycle["ratio"]:.4f}'],
+        ["Применённый множитель", f'{cycle.get("calculation_ratio", cycle["ratio"]):.4f}'],
         ["Базовый размер бонуса", money(cycle["bonus_base"])],
+        ["Расчёт бонуса", f'{cycle.get("calculation_ratio", cycle["ratio"]):.4f} × {money(CHIEF_CYCLE_BONUS_BASE)} = {money(cycle["bonus"])}'],
         ["Размер бонуса", money(cycle["bonus"])],
-    ], [95 * mm, 55 * mm], "#FFF2CC"), Spacer(1, 6)]
+    ], [75 * mm, 75 * mm], "#FFF2CC"), Spacer(1, 6)]
     zic = report["zic"]
     story += [Paragraph("3. ZIC", styles["Heading2"]), _table([
         ["Показатель", "План", "Факт", "% выполнения", "Стоимость KPI", "Бонус"],
@@ -152,11 +160,9 @@ def generate_chief_pdf(pdf_path, report, year, month):
                    ["К расчёту", "", "", f'{other["calculation_percent"]:.2f}%'],
                    ["Бонус", "", money(other["bonus_base"]), money(other["bonus"])]]
     story += [Paragraph("4. Спец продукты", styles["Heading2"]), Paragraph(
-        "Итоговый показатель определяется как сумма выполнения KPI с учётом установленных весов. "
-        "Если выполнение превышает 120%, к расчёту принимается 120%. "
-        "Если выполнение ниже 50%, результат умножается на коэффициент 0,8. В остальных "
-        "случаях используется фактическое выполнение. Полученный коэффициент умножается "
-        "на базовый размер бонуса.",
+        "Итоговый процент — сумма выполнения KPI с учётом веса каждого продукта. "
+        "Бонус рассчитывается по этому проценту без ограничения: итоговый процент × "
+        "базовый бонус 70 000 рублей.",
         styles["BodyText"]), Spacer(1, 4), _table(other_rows, header_color="#C6E0B4"), Spacer(1, 6)]
     debt = report["debt"]
     story += [Paragraph("5. Просроченная дебиторская задолженность", styles["Heading2"]),
@@ -195,8 +201,12 @@ def generate_chief_pdf(pdf_path, report, year, month):
             [f'Коэффициент руководителя ({lukoil["coefficient"] * 100:.0f}%)', money(lukoil["bonus"])],
         ]
         lukoil_description = (
-            "Учитываются бонусы менеджеров по оплаченному товару Лукойл. Бонус "
-            "руководителя равен сумме бонусов таких менеджеров, умноженной на 0,25."
+            "Для каждого менеджера: "
+            "от 0 до 499 кг — 0 руб./кг; от 500 до 1 999 кг — 5 руб./кг; "
+            "от 2 000 до 4 999,99 кг — 8 руб./кг. При объёме 4 999,99 кг ставка — 8 руб./кг. Начиная ровно "
+            "с 5 000 кг — 10 руб./кг. "
+            "Максимальный бонус менеджера — 50 000 рублей. "
+            "Бонус руководителя равен сумме бонусов менеджеров, умноженной на 0,25."
         )
     else:
         lukoil_rows.append(["", ""])
@@ -216,7 +226,10 @@ def generate_chief_pdf(pdf_path, report, year, month):
                         "(добывающие компании, крупные производители).", styles["BodyText"]),
               Spacer(1, 4), _table(key_client_rows, [75 * mm, 40 * mm, 40 * mm], "#D9EAD3")]
     timesheet = report["timesheet"]
-    story += [Paragraph("8. Оклад", styles["Heading2"]), _table([
+    story += [Paragraph("8. Оклад", styles["Heading2"]), Paragraph(
+        f"Оклад = отработанные часы × {money(CHIEF_HOUR_RATE)} руб./час. "
+        "Итог округляется до копеек по правилу Excel: половина копейки округляется вверх.",
+        styles["BodyText"]), _table([
         ["Отработано часов", "Оклад"], [f'{timesheet["hours"]:.2f}', money(timesheet["salary"])],
     ], header_color="#D9E1F2"), Spacer(1, 6)]
     additional_payments = report["additional_payments"]

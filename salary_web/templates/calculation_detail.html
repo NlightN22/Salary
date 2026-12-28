@@ -64,6 +64,7 @@
         <a href="#manual-entries">Изменить или удалить запись</a>
       </div>
       {% endif %}
+      {% if section.description %}<p class="muted">{{ section.description }}</p>{% endif %}
       {% if not section.hide_field_table %}
       <table class="field-table">
         <tr>

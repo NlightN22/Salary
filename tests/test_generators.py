@@ -20,7 +20,8 @@ def manager_report():
             "total": 150000, "responsibility": 1500, "ratio": 1.5, "threshold": 100000,
             "large_items": [{"contractor": "Клиент <А>", "overdue": 150000, "comment": "Длинный\nкомментарий"}],
         },
-        "cycle": {"plan": 20, "fact": 25, "ratio": .8, "bonus": 1000, "plan_count": 2, "fact_count": 3},
+        "cycle": {"plan": 20, "fact": 25, "ratio": .8, "calculation_ratio": .8,
+                  "bonus": 16000, "plan_count": 2, "fact_count": 3},
         "communications": {
             "звонок": {"total": 5, "success": 4, "failed": 1},
             "визит к клиенту": {"total": 2, "success": 2, "failed": 0},
@@ -43,7 +44,8 @@ def chief_report(enabled_lukoil=False, debt_items=True):
             "income_weighted_percent": 66.67, "profitability_weighted_percent": 44.26,
             "total_percent": 110.93, "bonus_base": 10000, "bonus": 11093,
         }},
-        "cycle": {"plan_count": 4, "fact_count": 5, "plan": 20, "fact": 25, "ratio": .8, "bonus_base": 50000, "bonus": 40000},
+        "cycle": {"plan_count": 4, "fact_count": 5, "plan": 20, "fact": 25,
+                  "ratio": .8, "calculation_ratio": .8, "bonus_base": 50000, "bonus": 40000},
         "zic": {"brand": "ZIC", "plan": 100, "fact": 80, "percent": 80, "bonus_base": 100000, "bonus": 80000},
         "other": {"items": [{"brand": "VEGA", "percent": 80, "weight": 50, "weighted_percent": 40}], "percent": 40, "calculation_percent": 32, "bonus_base": 70000, "bonus": 22400},
         "debt": {"total": 150000, "responsibility": 1500, "threshold": 100000, "large_items": []},
@@ -149,6 +151,53 @@ def test_manager_pdf_story_keeps_long_comments_wrapped_and_headings_attached(tmp
         report["communications"], report["timesheet"], report["additional_payments"], 2026, 1,
     )
     assert_pdf_layout_and_content(story, [report["employee"], "оченьдлинныйтекст", "Выплата: за особый результат"])
+
+
+def test_pdfs_explain_updated_calculation_rules(tmp_path, monkeypatch):
+    import generators.pdf_generator as manager
+    import generators.chief_pdf_generator as chief
+
+    report = manager_report()
+    manager_story = capture_pdf_story(
+        monkeypatch, manager, generate_pdf, tmp_path / "manager-rules.pdf", report["employee"],
+        report["profit"], report["brand"], report["debt"], report["cycle"],
+        report["communications"], report["timesheet"], report["additional_payments"], 2026, 1,
+    )
+    assert_pdf_layout_and_content(manager_story, [
+        "Полярная звезда — 23%", "VegaOil — 50%", "GSK — 27%",
+        "ниже 50%, бонус равен нулю", "Максимальный бонус — 50 000 рублей",
+        "При объёме 4 999,99 кг ставка — 8 рублей за кг",
+        "Начиная ровно с 5 000 кг — 10 рублей за кг",
+        "Базовая премия менеджера — 20 000 рублей",
+        "Множитель (план ÷ факт)", "Применённый множитель",
+        "0.8000 × 20 000.00 = 16 000.00", "ниже 30%, выплачивается минимум 30% базы — 6 000 рублей",
+        "выше 120%, выплачивается максимум 120% базы — 24 000 рублей",
+        "80% дают 16 000 рублей",
+        "половина копейки округляется вверх",
+    ])
+
+    leader_story = capture_pdf_story(
+        monkeypatch, chief, generate_chief_pdf, tmp_path / "chief-rules.pdf", chief_report(enabled_lukoil=True), 2026, 1,
+    )
+    assert_pdf_layout_and_content(leader_story, [
+        "Множитель (план ÷ факт)", "Применённый множитель",
+        "0.8000 × 50 000.00 = 40 000.00", "ниже 30%, выплачивается минимум 30% базы — 15 000 рублей",
+        "выше 120%, выплачивается максимум 120% базы — 60 000 рублей",
+        "80% дают 40 000 рублей", "Базовая премия руководителя — 50 000 рублей",
+        "Бонус рассчитывается по этому проценту без ограничения",
+        "итоговый процент × базовый бонус 70 000 рублей",
+        "При объёме 4 999,99 кг ставка — 8 руб./кг",
+        "Начиная ровно с 5 000 кг — 10 руб./кг",
+        "Максимальный бонус менеджера — 50 000 рублей",
+        "половина копейки округляется вверх",
+    ])
+    all_pdf_text = " ".join(text for flowable in manager_story + leader_story for text in flowable_text(flowable))
+    assert "Тарифы по таблице Excel" not in all_pdf_text
+    assert "Пороги проверяются по фактическому объёму" not in all_pdf_text
+    assert "Если фактический цикл не рассчитан" not in all_pdf_text
+    assert "Если выполнение превышает 120%, к расчёту принимается 120%" not in all_pdf_text
+    assert "результат умножается на коэффициент 0,8" not in all_pdf_text
+    assert "Если итоговый процент ниже 50%, бонус не начисляется" not in all_pdf_text
 
 
 def test_chief_pdf_story_contains_corrected_debt_and_client_data(tmp_path, monkeypatch):

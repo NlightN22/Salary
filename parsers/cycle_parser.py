@@ -4,6 +4,7 @@ from calendar import monthrange
 import pandas as pd
 
 from directions.b2b.config import CYCLE_BONUS_BASE
+from services.cycle_bonus import cycle_multipliers
 from services.rounding import round_half_up
 
 
@@ -309,21 +310,8 @@ class CycleParser:
         # Бонус
         # ==============================================
 
-        if fact > 0:
-
-            ratio = (
-                plan / fact
-            )
-
-            bonus = round_half_up(
-                ratio
-                * CYCLE_BONUS_BASE
-            )
-
-        else:
-
-            ratio = 0
-            bonus = 0
+        ratio, calculation_ratio = cycle_multipliers(plan, fact)
+        bonus = round_half_up(calculation_ratio * CYCLE_BONUS_BASE)
 
         return {
 
@@ -335,6 +323,8 @@ class CycleParser:
                 ratio,
                 4
             ),
+
+            "calculation_ratio": round(calculation_ratio, 4),
 
             "bonus": bonus,
 

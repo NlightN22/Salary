@@ -1,6 +1,9 @@
+from decimal import Decimal
+
 import pandas as pd
 
 from directions.b2b.config import HOUR_RATE
+from services.rounding import round_half_up
 
 
 class TimesheetParser:
@@ -69,10 +72,9 @@ class TimesheetParser:
                         2
                     ),
 
-                    "salary": round(
-                        hours
-                        * hour_rate,
-                        2
+                    "salary": round_half_up(
+                        Decimal(str(hours))
+                        * Decimal(str(hour_rate))
                     ),
                 }
 

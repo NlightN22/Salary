@@ -96,6 +96,18 @@ def build_snapshot_sections(snapshot: dict, adjustments=None) -> list[dict[str, 
             "can_adjust": key not in READONLY_SECTIONS,
             "corrections": [item for item in adjustments if item.get("section_code") == key],
         }
+        if key == "cycle":
+            is_chief = snapshot.get("report_type") == "chief"
+            base, floor_amount, cap_amount = ("50 000", "15 000", "60 000") if is_chief else ("20 000", "6 000", "24 000")
+            middle_amount = "40 000" if is_chief else "16 000"
+            role = "руководителя" if is_chief else "менеджера"
+            section["description"] = (
+                f"Базовая премия {role} — {base} ₽. Сначала плановый цикл делится на фактический: "
+                "получается процент выполнения, который умножается на базовую премию. "
+                f"Если выполнение ниже 30%, выплачивается минимум 30% базы — {floor_amount} ₽. "
+                f"Если выше 120%, выплачивается максимум 120% базы — {cap_amount} ₽. "
+                f"Между 30% и 120% используется полученный процент: например, 80% дают {middle_amount} ₽."
+            )
         if key == "lukoil" and isinstance(value, dict) and not value.get("calculation_enabled", True):
             section["hide_field_table"] = True
             section["can_adjust"] = False

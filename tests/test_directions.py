@@ -31,12 +31,18 @@ class Timesheet:
         return {"hours": 10, "salary": 100}
 
 
-@pytest.mark.parametrize(("percent", "expected"), [(1000, 120), (40, 6.4), (400, 80)])
-def test_chief_special_product_branches_and_totals(percent, expected):
+@pytest.mark.parametrize(
+    ("percent", "expected_percent", "expected_bonus"),
+    [(1000, 200, 140000), (40, 8, 5600), (250, 50, 35000), (400, 80, 56000)],
+)
+def test_chief_special_products_use_actual_weighted_percent_without_upper_cap(
+    percent, expected_percent, expected_bonus,
+):
     context = {"profit": Profit(), "brand": Brand(percent), "debt": Debt(), "timesheet": Timesheet()}
     managers = [{"cycle": {"plan_count": 2, "fact_count": 2, "plan_days_sum": 20, "fact_days_sum": 40}}]
     report = calculate_chief(context, managers)
-    assert report["other"]["calculation_percent"] == expected
+    assert report["other"]["calculation_percent"] == expected_percent
+    assert report["other"]["bonus"] == expected_bonus
     assert report["lukoil"]["bonus"] == 0
     assert report["salary_total"] == report["total_bonus"] + 100
 
@@ -44,7 +50,20 @@ def test_chief_special_product_branches_and_totals(percent, expected):
 def test_chief_handles_missing_cycle_data():
     context = {"profit": Profit(), "brand": Brand(), "debt": Debt(), "timesheet": Timesheet()}
     report = calculate_chief(context, [])
-    assert report["cycle"]["bonus"] == 0
+    assert report["cycle"]["bonus"] == 15000
+    assert report["cycle"]["calculation_ratio"] == 0.3
+
+
+def test_chief_cycle_preserves_excel_precision_and_applies_limits():
+    context = {"profit": Profit(), "brand": Brand(), "debt": Debt(), "timesheet": Timesheet()}
+    managers = [{"cycle": {"plan_count": 10, "fact_count": 20,
+                           "plan_days_sum": 4377, "fact_days_sum": 10399}}]
+    cycle = calculate_chief(context, managers)["cycle"]
+    assert cycle["plan"] == 437.7
+    assert cycle["fact"] == 519.95
+    assert cycle["ratio"] == 0.8418
+    assert cycle["calculation_ratio"] == 0.8418
+    assert cycle["bonus"] == 42090.59
 
 
 def test_chief_skips_special_product_without_configured_weight():
