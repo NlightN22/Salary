@@ -4,7 +4,6 @@ from directions.b2b.config import (
     CHIEF_CYCLE_BONUS_BASE,
     CHIEF_DEBT_THRESHOLD,
     CHIEF_EMPLOYEE,
-    CHIEF_HOUR_RATE,
     CHIEF_INCOME_WEIGHT,
     CHIEF_KEY_CLIENT_PROFIT_BONUS_PERCENT,
     CHIEF_OTHER_BONUS_BASE,
@@ -105,7 +104,9 @@ def calculate_chief(context, manager_reports):
     debt["threshold"] = CHIEF_DEBT_THRESHOLD
     debt["responsibility_percent"] = CHIEF_OVERDUE_DEBT_PERCENT
     debt["responsibility"] = round(debt["total"] * CHIEF_OVERDUE_DEBT_PERCENT, 2)
-    timesheet = context["timesheet"].get_data(CHIEF_EMPLOYEE, CHIEF_HOUR_RATE)
+    timesheet = context["timesheet"].get_data(
+        CHIEF_EMPLOYEE, context.get("hour_rates", {}).get(CHIEF_EMPLOYEE)
+    )
     additional_payments = {
         "items": [
             {"description": "", "amount": None},

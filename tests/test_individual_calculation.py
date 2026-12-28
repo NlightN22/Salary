@@ -50,7 +50,7 @@ def test_individual_recalculation_is_isolated(scoped_client, db, tmp_path, monke
     client.cookies.set("salary_user", make_session_token(user.id))
     period = complete_period(db, tmp_path)
     manager = minimal_manager()
-    monkeypatch.setattr(runner, "load_context_from_files", lambda *args: {})
+    monkeypatch.setattr(runner, "load_context_from_files", lambda *args, **kwargs: {})
     monkeypatch.setattr(runner, "calculate_managers", lambda _: [manager])
     monkeypatch.setattr(runner, "calculate_chief", lambda *_: minimal_chief())
     target, other = runner.calculate_period(db, period)

@@ -27,11 +27,7 @@ from services.rounding import format_money, round_half_up
 
 EMPLOYEE = "Тестов Тест Тестович"
 
-
-@pytest.fixture(autouse=True)
-def employee_hour_rate(monkeypatch):
-    """Ставка — обязательный входной параметр; для тестов задаётся явно."""
-    monkeypatch.setitem(config.EMPLOYEE_HOUR_RATES, EMPLOYEE, 322.59)
+RATE = 322.59  # условная ставка: входной параметр, в коде не хранится
 
 
 def half_up(value: Fraction, places: int = 2) -> float:
@@ -74,7 +70,7 @@ def cycle(plan_days, fact_days):
     return CycleParser(cycle_frame(plan_days, fact_days)).get_cycle_data(EMPLOYEE, 2026, 1)
 
 
-def full_report(income=100000, sales=1000000, debt=0, hours="168", brand=None, plan_days=(10,), fact_days=(10,), extras=()):
+def full_report(income=100000, sales=1000000, debt=0, hours="168", brand=None, plan_days=(10,), fact_days=(10,), extras=(), rate=RATE):
     profit = pd.DataFrame([
         ["Менеджер", "Сумма продажи", "Доход текущий", "Рентабельность текущая"],
         [EMPLOYEE, sales, income, 0.2],
@@ -88,7 +84,7 @@ def full_report(income=100000, sales=1000000, debt=0, hours="168", brand=None, p
         CommParser(pd.DataFrame([[f">> Группа: {EMPLOYEE}"]])),
         CycleParser(cycle_frame(plan_days, fact_days)),
         TimesheetParser(pd.DataFrame([["Тестов Т.Т.", hours]])),
-        2026, 1,
+        2026, 1, hour_rate=rate,
     )
     report["report_type"] = "manager"
     for index, amount in enumerate(extras):
@@ -378,35 +374,33 @@ def test_salary_half_kopeck_is_rounded_up_like_excel():
 @pytest.mark.parametrize("hours, expected", [("0", 0), ("0,01", 3.23), ("160", 51614.4), ("179,3", 57842.19)])
 def test_salary_values(hours, expected):
     exact = Fraction(hours.replace(",", ".")) * Fraction("322.59")
-    result = TimesheetParser(pd.DataFrame([["Тестов Т.Т.", hours]])).get_data(EMPLOYEE)
+    result = TimesheetParser(pd.DataFrame([["Тестов Т.Т.", hours]])).get_data(EMPLOYEE, RATE)
     assert result["salary"] == half_up(exact)
 
 
-def test_individual_hour_rate_is_taken_from_the_employee_parameters(monkeypatch):
+def test_hour_rate_is_an_input_parameter_of_each_employee():
     parser = TimesheetParser(pd.DataFrame([["Тестов Т.Т.", "10"]]))
-    assert parser.get_data(EMPLOYEE)["salary"] == 3225.9
-    assert parser.get_data(EMPLOYEE)["hour_rate"] == 322.59
-    monkeypatch.setitem(config.EMPLOYEE_HOUR_RATES, EMPLOYEE, 400.0)
-    assert parser.get_data(EMPLOYEE)["salary"] == 4000.0
-    assert parser.get_data(EMPLOYEE, hour_rate=500)["salary"] == 5000.0      # явная ставка важнее
+    assert parser.get_data(EMPLOYEE, 322.59)["salary"] == 3225.9
+    assert parser.get_data(EMPLOYEE, 322.59)["hour_rate"] == 322.59
+    assert parser.get_data(EMPLOYEE, 400.0)["salary"] == 4000.0
 
 
-def test_missing_hour_rate_stops_the_calculation(monkeypatch):
-    monkeypatch.delitem(config.EMPLOYEE_HOUR_RATES, EMPLOYEE)
+@pytest.mark.parametrize("known_employee", [True, False])
+def test_missing_hour_rate_stops_the_calculation(known_employee):
+    # и для сотрудника из табеля, и для отсутствующего в нём
     parser = TimesheetParser(pd.DataFrame([["Тестов Т.Т.", "10"]]))
+    employee = EMPLOYEE if known_employee else "Другов Друг Другович"
     with pytest.raises(ValueError, match="Не задана часовая ставка"):
-        parser.get_data(EMPLOYEE)
+        parser.get_data(employee)
+    with pytest.raises(ValueError, match="Не задана часовая ставка"):
+        full_report(rate=None)
 
 
 def test_hour_rate_does_not_change_the_premium():
-    def premium_and_total(rate):
-        config.EMPLOYEE_HOUR_RATES[EMPLOYEE] = rate
-        report = full_report()
-        return report["total_bonus"], report["salary_total"], report["timesheet"]["salary"]
-
-    low, high = premium_and_total(100.0), premium_and_total(500.0)
-    assert low[0] == high[0] == 45000                 # премия к выплате не зависит от ставки
-    assert low[1] != high[1] and low[2] != high[2]    # меняются только оклад и сумма «с окладом»
+    low, high = full_report(rate=100.0), full_report(rate=500.0)
+    assert low["total_bonus"] == high["total_bonus"] == 45000     # премия к выплате не зависит от ставки
+    assert low["salary_total"] != high["salary_total"]            # меняются оклад и сумма «с окладом»
+    assert low["timesheet"]["salary"] != high["timesheet"]["salary"]
 
 
 # --------------------------------------------------------------------------

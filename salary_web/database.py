@@ -45,6 +45,7 @@ def migrate_db() -> None:
 
     with engine.begin() as connection:
         _add_column_if_missing(connection, "users", "session_version", "INTEGER NOT NULL DEFAULT 0")
+        _add_column_if_missing(connection, "employees", "hour_rate", "FLOAT")
         has_uploaded_reports = connection.execute(text(
             "SELECT name FROM sqlite_master "
             "WHERE type='table' AND name='uploaded_reports'"

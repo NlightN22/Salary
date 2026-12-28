@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 import pandas as pd
 
 from services.file_finder import find_files
@@ -11,6 +14,7 @@ from parsers.cycle_parser import CycleParser
 from parsers.timesheet_parser import TimesheetParser
 
 
+HOUR_RATES_FILE = "hour_rates.json"
 REQUIRED_FILES = ("profit", "brand", "debt", "communications", "cycle", "timesheet")
 
 
@@ -25,12 +29,28 @@ def load_context(department):
         year=int(period_folder.parent.name),
         month=int(period_folder.name),
         files=files,
+        hour_rates=load_hour_rates(period_folder),
     )
     context["period_dir"] = period_folder
     return context
 
 
-def load_context_from_files(year, month, files):
+def load_hour_rates(period_folder):
+    """Часовые ставки для запуска из консоли: hour_rates.json {"ФИО": ставка}."""
+    path = Path(period_folder) / HOUR_RATES_FILE
+    if not path.is_file():
+        return {}
+    try:
+        rates = json.loads(path.read_text(encoding="utf-8"))
+        return {str(name): float(rate) for name, rate in rates.items()}
+    except (ValueError, TypeError, AttributeError) as error:
+        raise ValueError(
+            f"Файл {HOUR_RATES_FILE} заполнен некорректно: ожидается "
+            '{"ФИО сотрудника": ставка}'
+        ) from error
+
+
+def load_context_from_files(year, month, files, hour_rates=None):
     normalized_files = dict(files)
     if "brand_sales" in normalized_files and "brand" not in normalized_files:
         normalized_files["brand"] = normalized_files["brand_sales"]
@@ -71,6 +91,10 @@ def load_context_from_files(year, month, files):
     return {
         "year": int(year),
         "month": int(month),
+        "hour_rates": {
+            str(name).strip(): float(rate)
+            for name, rate in (hour_rates or {}).items()
+        },
         "profit": ProfitParser(profit_df),
         "brand": BrandParser(brand_df),
         "debt": DebtParser(debt_df),

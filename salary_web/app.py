@@ -745,6 +745,12 @@ def admin_page(request: Request, db: Session = Depends(get_db)):
     users = db.query(User).order_by(User.username).all()
     departments = db.query(Department).order_by(Department.name).all()
     api_keys = db.query(ApiKey).order_by(ApiKey.created_at.desc()).all()
+    employees = (
+        db.query(Employee)
+        .filter(Employee.role.in_(("manager", "chief")))
+        .order_by(Employee.full_name)
+        .all()
+    )
     return templates.TemplateResponse(
         request,
         "admin.html",
@@ -752,10 +758,39 @@ def admin_page(request: Request, db: Session = Depends(get_db)):
             "users": users,
             "departments": departments,
             "api_keys": api_keys,
+            "employees": employees,
             "generated_api_key": "",
             "error": "",
         }),
     )
+
+
+@app.post("/admin/employees/hour-rate")
+def save_employee_hour_rate_form(
+    request: Request,
+    full_name: str = Form(...),
+    hour_rate: str = Form(...),
+    db: Session = Depends(get_db),
+):
+    """Часовая ставка сотрудника — входной параметр расчёта оклада."""
+    require_admin(request, db)
+    name = " ".join(full_name.split())
+    try:
+        rate = float(hour_rate.replace(",", "."))
+    except ValueError:
+        rate = float("nan")
+    if not name or not (0 < rate < 1_000_000):
+        raise HTTPException(
+            status_code=400,
+            detail="Укажите ФИО (как в отчете Profit) и положительную ставку руб./час",
+        )
+    employee = db.query(Employee).filter(Employee.full_name == name).one_or_none()
+    if employee is None:
+        employee = Employee(full_name=name, role="manager")
+        db.add(employee)
+    employee.hour_rate = rate
+    db.commit()
+    return RedirectResponse(url="/admin#hour-rates", status_code=303)
 
 
 @app.post("/admin/departments")

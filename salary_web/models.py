@@ -168,6 +168,8 @@ class Employee(Base):
     full_name: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     role: Mapped[str] = mapped_column(String(50), default="manager")
     is_active: Mapped[int] = mapped_column(Integer, default=1)
+    # Входной параметр: руб./час. Влияет только на оклад и сумму «с окладом».
+    hour_rate: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 
 class Calculation(Base):

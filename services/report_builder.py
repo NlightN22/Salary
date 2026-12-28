@@ -11,6 +11,7 @@ def build_employee_report(
     timesheet_parser,
     year,
     month,
+    hour_rate=None,
 ):
 
     # ==========================================
@@ -132,7 +133,8 @@ def build_employee_report(
 
     timesheet_data = (
         timesheet_parser.get_data(
-            employee
+            employee,
+            hour_rate,
         )
     )
 

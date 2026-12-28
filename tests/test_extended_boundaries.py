@@ -209,7 +209,7 @@ def test_recalculation_preserves_employee_missing_from_new_reports(db, tmp_path,
     stale = Calculation(period=period, employee=Employee(full_name="Removed Employee"),
                         snapshot_json='{}')
     db.add(stale); db.commit()
-    monkeypatch.setattr(runner, "load_context_from_files", lambda *args: {})
+    monkeypatch.setattr(runner, "load_context_from_files", lambda *args, **kwargs: {})
     monkeypatch.setattr(runner, "calculate_managers", lambda context: [minimal_manager()])
     monkeypatch.setattr(runner, "calculate_chief", lambda context, reports: minimal_chief())
     runner.calculate_period(db, period)

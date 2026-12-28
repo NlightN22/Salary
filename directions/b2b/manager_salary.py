@@ -22,6 +22,7 @@ def calculate_managers(context):
             timesheet_parser=context["timesheet"],
             year=context["year"],
             month=context["month"],
+            hour_rate=context.get("hour_rates", {}).get(employee),
         )
         report["report_type"] = "manager"
         reports.append(report)

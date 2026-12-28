@@ -89,7 +89,7 @@ def test_manual_survives_recalculation_and_upload(db, tmp_path, monkeypatch):
     manual = Calculation(period=period, employee=Employee(full_name=report["employee"]))
     save_snapshot(manual, {"report_type": "manual", "employee": report["employee"]})
     db.add(manual); db.commit()
-    monkeypatch.setattr(runner, "load_context_from_files", lambda *args: {})
+    monkeypatch.setattr(runner, "load_context_from_files", lambda *args, **kwargs: {})
     monkeypatch.setattr(runner, "calculate_managers", lambda context: [report])
     monkeypatch.setattr(runner, "calculate_chief", lambda context, reports: minimal_chief())
     runner.calculate_period(db, period)

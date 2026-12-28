@@ -1,6 +1,5 @@
 import pandas as pd
 
-from directions.b2b.config import EMPLOYEE_HOUR_RATES
 from services.payroll_math import money_product
 from services.rounding import round_half_up
 
@@ -18,12 +17,10 @@ class TimesheetParser:
     def get_data(self, employee, hour_rate=None):
 
         if hour_rate is None:
-            hour_rate = EMPLOYEE_HOUR_RATES.get(employee)
-        if hour_rate is None:
             raise ValueError(
                 f"Не задана часовая ставка сотрудника «{employee}». "
-                "Добавьте её в EMPLOYEE_HOUR_RATES (directions/b2b/config.py): "
-                "ставка нужна для оклада и суммы «с окладом»."
+                "Укажите её в разделе «Админка → Ставки сотрудников» "
+                "(при запуске из консоли — в файле hour_rates.json)."
             )
 
         parts = employee.split()

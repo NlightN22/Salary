@@ -33,7 +33,7 @@ class Cycle:
 
 
 class Timesheet:
-    def get_data(self, employee):
+    def get_data(self, employee, hour_rate=None):
         return {"hours": 160, "salary": 1000}
 
 

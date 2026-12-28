@@ -31,7 +31,11 @@ def calculate_period(db: Session, period: Period, employee_name: str | None = No
         raise ValueError("Нельзя запустить расчет: отчеты еще не прошли проверку")
 
     files = _period_files(period)
-    context = load_context_from_files(period.year, period.month, files)
+    hour_rates = {
+        employee.full_name: employee.hour_rate
+        for employee in db.query(Employee).filter(Employee.hour_rate.is_not(None))
+    }
+    context = load_context_from_files(period.year, period.month, files, hour_rates=hour_rates)
 
     manager_reports = calculate_managers(context)
     reports = [*manager_reports, calculate_chief(context, manager_reports)]
