@@ -209,5 +209,5 @@ def test_cycle_date_variants_invalid_and_zero_fact():
     assert parser._parse_date("") is None
     assert parser._parse_date("01.01.2026 12:00:00").year == 2026
     assert parser._parse_date("2026-01-01 12:00:00").year == 2026
-    result = parser.get_cycle_data("Иванов Иван Иванович", 2026, 1)
-    assert result["fact"] == 0 and result["bonus"] == 0
+    with pytest.raises(ValueError, match="нет плана"):
+        parser.get_cycle_data("Иванов Иван Иванович", 2026, 1)

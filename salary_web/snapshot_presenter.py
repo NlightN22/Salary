@@ -31,7 +31,7 @@ FIELD_TITLES = {
     "employee": "Сотрудник",
     "report_type": "Тип расчетки",
     "total_bonus": "ИТОГО премия",
-    "salary_total": "Размер заработной платы",
+    "salary_total": "Общая сумма с окладом (для информации)",
     "sales": "Сумма продаж",
     "income": "Доход",
     "profitability": "Рентабельность",
@@ -47,7 +47,6 @@ FIELD_TITLES = {
     "responsibility": "Ответственность",
     "ratio": "Соотношение",
     "ratio_applied": "Соотношение с учетом границ 30–120%",
-    "employee_found": "Сотрудник найден в отчете CRM",
     "threshold": "Порог задолженности",
     "large_items": "Клиенты с задолженностью 100 000 и более",
     "contractor_column_found": "Колонка контрагента найдена",
@@ -131,10 +130,10 @@ def build_final_summary_rows(snapshot: dict) -> list[dict[str, str]]:
             ),
             _summary_row("Ответственность за ПДЗ", -_numeric(snapshot.get("debt", {}).get("responsibility"))),
             _summary_row("Дополнительные выплаты", snapshot.get("additional_payments", {}).get("total")),
-            _summary_row("ИТОГО, премия за месяц к выплате", snapshot.get("total_bonus"), "total"),
+            _summary_row("ИТОГО, премия за месяц к выплате (в бухгалтерию)", snapshot.get("total_bonus"), "total"),
             _summary_row("Отработано часов", snapshot.get("timesheet", {}).get("hours"), decimals=2),
             _summary_row("Оклад", snapshot.get("timesheet", {}).get("salary")),
-            _summary_row("Размер заработной платы", _salary_total(snapshot), "salary"),
+            _summary_row("Общая сумма с окладной частью (для информации)", _salary_total(snapshot), "salary"),
         ]
     else:
         rows = [
@@ -145,10 +144,10 @@ def build_final_summary_rows(snapshot: dict) -> list[dict[str, str]]:
             _summary_row("Ответственность за ПДЗ", -_numeric(snapshot.get("debt", {}).get("responsibility"))),
             _summary_row("Бонус за цикл сделки", snapshot.get("cycle", {}).get("bonus")),
             _summary_row("Дополнительные выплаты", snapshot.get("additional_payments", {}).get("total")),
-            _summary_row("ИТОГО, премия за месяц к выплате", snapshot.get("total_bonus"), "total"),
+            _summary_row("ИТОГО, премия за месяц к выплате (в бухгалтерию)", snapshot.get("total_bonus"), "total"),
             _summary_row("Отработано часов", snapshot.get("timesheet", {}).get("hours"), decimals=2),
             _summary_row("Оклад", snapshot.get("timesheet", {}).get("salary")),
-            _summary_row("Размер заработной платы", _salary_total(snapshot), "salary"),
+            _summary_row("Общая сумма с окладной частью (для информации)", _salary_total(snapshot), "salary"),
         ]
 
     return [row for row in rows if row["value"] != ""]

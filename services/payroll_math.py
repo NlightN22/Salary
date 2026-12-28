@@ -47,18 +47,19 @@ def plan_fact_bonus(plan, fact, base) -> Decimal:
 
 
 def lukoil_rate(kg) -> int:
-    """Rate per kg exactly as in the reference sheet «ЛУКОЙЛ», D4:D7.
+    """Rate per kg: 0–499 → 0; 500–1999 → 5; 2000–4999 → 8; from 5000 → 10.
 
-    0–499 → 0; 500–1999 → 5; 2000–4999 → 8; from 5000 → 10.
-    The sheet has a hole: for 4999 < kg < 5000 no row matches and the bonus is 0.
-    This is reproduced on purpose until the rule is approved.
+    Ranges are half-open (``от … до …``), so fractional volumes such as 4999.5
+    belong to the 8 ₽/kg tier. The October workbook has a hole at
+    4999 < kg < 5000 (its formula pays 0 there); the owner confirmed that this
+    is a formula defect and that the ranges must be contiguous.
     """
     kg = dec(kg)
     if kg >= 5000:
         return 10
-    if 2000 <= kg <= 4999:
+    if kg >= 2000:
         return 8
-    if 500 <= kg < 2000:
+    if kg >= 500:
         return 5
     return 0
 

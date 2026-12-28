@@ -141,7 +141,9 @@ class CycleParser:
 
         employee_tokens = self._normalise_tokens(employee)[:2]
         if len(employee_tokens) < 2:
-            return self._empty_result()
+            raise ValueError(
+                f"Цикл сделки: не удалось определить сотрудника «{employee}»"
+            )
         employee_tokens = set(employee_tokens)
 
         last_day = monthrange(
@@ -156,7 +158,6 @@ class CycleParser:
         )
 
         employee_found = False
-        employee_seen = False
         current_stage = None
 
         plan_days = []
@@ -193,7 +194,6 @@ class CycleParser:
                     self._normalise_tokens(group_name)
                 ):
                     employee_found = True
-                    employee_seen = True
                     current_stage = None
 
                 elif self._is_person_group(group_name):
@@ -305,8 +305,16 @@ class CycleParser:
         # Бонус
         # ==============================================
 
+        # Нулевого плана быть не может: это ошибка данных, а не «нет бонуса».
+        if plan <= 0:
+            raise ValueError(
+                f"Цикл сделки: у сотрудника «{employee}» нет плана "
+                "(в отчёте CRM не найден сотрудник или нет сделок "
+                "в группе «Отгрузка и доставка»). Проверьте отчёт по циклу сделки."
+            )
+
         # Эталон (лист «Расчетка», G7): отношение плана к факту
-        # ограничивается диапазоном 30–120%. Нет плана или факта — нет бонуса.
+        # ограничивается диапазоном 30–120%. Нет активных сделок (факт 0) — бонус 0.
         ratio, applied_ratio = cycle_ratio(plan, fact)
         bonus_exact = applied_ratio * dec(CYCLE_BONUS_BASE)
         bonus = round_half_up(bonus_exact)
@@ -324,8 +332,6 @@ class CycleParser:
             "bonus": bonus,
 
             "bonus_exact": float(bonus_exact),
-
-            "employee_found": employee_seen,
 
             # диагностика
 
@@ -372,19 +378,3 @@ class CycleParser:
             token.replace("-", "").isalpha() and token[0].isupper()
             for token in tokens
         )
-
-    @staticmethod
-    def _empty_result():
-        return {
-            "plan": 0,
-            "fact": 0,
-            "ratio": 0,
-            "ratio_applied": 0,
-            "bonus": 0,
-            "bonus_exact": 0.0,
-            "employee_found": False,
-            "plan_count": 0,
-            "fact_count": 0,
-            "plan_days_sum": 0,
-            "fact_days_sum": 0,
-        }

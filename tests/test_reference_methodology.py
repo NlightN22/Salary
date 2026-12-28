@@ -117,21 +117,23 @@ def test_lukoil_tiers_and_cap_follow_reference(kg, rate, bonus):
     assert result["lukoil_bonus_exact"] == pytest.approx(bonus)
 
 
-@pytest.mark.parametrize("kg", [4999.01, 4999.5, 4999.99])
-def test_lukoil_gap_between_4999_and_5000_is_zero_like_reference_workbook(kg):
-    """ВНИМАНИЕ: правило не согласовано.
+@pytest.mark.parametrize("kg, bonus", [
+    (4999.01, 39992.08),
+    (4999.5, 39996),
+    (4999.99, 39999.92),
+    (4999.996, 39999.97),   # округляется до 5000,00 в показе, но тариф берётся по значению
+])
+def test_lukoil_ranges_are_contiguous_below_5000(kg, bonus):
+    """Дыру эталона (4999 < кг < 5000 давали 0) владелец признал ошибкой формулы."""
+    result = kpi(lukoil=kg)
+    assert result["lukoil"]["rate"] == 8
+    assert result["lukoil_bonus"] == bonus
 
-    В эталоне диапазоны «2000–4999» и «от 5000» не пересекаются и не стыкуются,
-    поэтому на 4999 < кг < 5000 октябрьская формула даёт 0. Поведение
-    воспроизведено намеренно; изменить его можно только после согласования.
-    """
-    assert kpi(lukoil=kg)["lukoil_bonus"] == 0
-    assert kpi(lukoil=kg)["lukoil"]["rate"] == 0
 
-
-def test_lukoil_uses_raw_volume_for_the_tier_not_a_rounded_one():
-    # 4999.996 кг округляется до 5000.00, но в эталоне порог проверяется по значению ячейки.
-    assert kpi(lukoil=4999.996)["lukoil_bonus"] == 0
+@pytest.mark.parametrize("kg", [499.99, 1999.99, 4999.99])
+def test_lukoil_every_range_ends_exclusively_at_the_next_threshold(kg):
+    rates = {499.99: 0, 1999.99: 5, 4999.99: 8}
+    assert kpi(lukoil=kg)["lukoil"]["rate"] == rates[kg]
 
 
 def test_lukoil_absent_in_report_gives_no_bonus():
@@ -236,10 +238,14 @@ def test_cycle_bonus_just_below_and_just_above_the_floor():
     assert on["bonus"] > below["bonus"]
 
 
-def test_cycle_without_plan_or_fact_gives_no_bonus():
-    assert cycle([], [10])["bonus"] == 0      # нет отгруженных сделок
-    assert cycle([10], [])["bonus"] == 0      # нет активных сделок
-    assert cycle([], [])["bonus"] == 0
+def test_cycle_without_plan_is_an_error_not_a_silent_zero():
+    for fact in ([10], []):
+        with pytest.raises(ValueError, match="нет плана"):
+            cycle([], fact)
+
+
+def test_cycle_without_active_deals_gives_no_bonus():
+    assert cycle([10], [])["bonus"] == 0
 
 
 def test_cycle_plan_and_fact_are_rounded_to_2_and_1_digits_before_the_ratio():
@@ -273,7 +279,6 @@ def test_neighbour_deals_are_not_counted(neighbour_first):
     result = CycleParser(neighbour_frame(neighbour_first=neighbour_first)).get_cycle_data(EMPLOYEE, 2026, 1)
     assert (result["plan_count"], result["fact_count"]) == (1, 1)
     assert (result["plan"], result["fact"]) == (10, 10)
-    assert result["employee_found"] is True
 
 
 def test_neighbour_group_in_between_two_sections_of_the_same_employee():
@@ -297,8 +302,9 @@ def test_yo_and_ye_are_equivalent_in_names():
 
 
 def test_similar_surname_does_not_match_as_substring():
-    result = CycleParser(neighbour_frame(employee_header="Тестовский Тестер")).get_cycle_data(EMPLOYEE, 2026, 1)
-    assert result["employee_found"] is False and result["bonus"] == 0
+    # «Тестовский Тестер» — другой человек; его сделки не принадлежат «Тестов Тест»
+    with pytest.raises(ValueError, match="нет плана"):
+        CycleParser(neighbour_frame(employee_header="Тестовский Тестер")).get_cycle_data(EMPLOYEE, 2026, 1)
 
 
 def test_unknown_one_word_stage_stays_inside_employee_section_and_is_ignored():
@@ -325,14 +331,14 @@ def test_stage_headers_outside_the_employee_section_do_not_count():
         [">> Группа: Отгрузка и доставка (1)", None, None], ["до", dt.datetime(2025, 1, 1), dt.datetime(2025, 3, 1)],
         [">> Группа: Новая (1)", None, None], ["до", dt.datetime(2025, 1, 1), None],
     ], columns=["Сделки", "Дата первичного контакта", "Дата последнего изменения"])
-    result = CycleParser(frame).get_cycle_data(EMPLOYEE, 2026, 1)
-    assert result["employee_found"] is False and result["plan_count"] == 0
+    with pytest.raises(ValueError, match="нет плана"):
+        CycleParser(frame).get_cycle_data(EMPLOYEE, 2026, 1)
 
 
 @pytest.mark.parametrize("name", ["", "Тестов", "   "])
-def test_employee_name_with_less_than_two_words_gives_empty_result(name):
-    result = CycleParser(neighbour_frame()).get_cycle_data(name, 2026, 1)
-    assert result["bonus"] == 0 and result["employee_found"] is False and result["plan_count"] == 0
+def test_employee_name_with_less_than_two_words_is_an_error(name):
+    with pytest.raises(ValueError, match="определить сотрудника"):
+        CycleParser(neighbour_frame()).get_cycle_data(name, 2026, 1)
 
 
 # --------------------------------------------------------------------------
@@ -447,10 +453,15 @@ def test_all_zero_and_empty_inputs_give_zero_report():
     report = full_report(
         income=0, sales=0, debt=0, hours="0",
         brand=brand_frame(zic=(0, 0), lukoil=0, polar=(0, 0), vega=(0, 0), gsk=(0, 0)),
-        plan_days=[], fact_days=[],
+        plan_days=[10], fact_days=[],
     )
     assert report["total_bonus"] == 0 and report["salary_total"] == 0
     assert report["debt"]["ratio"] == 0
+
+
+def test_report_without_cycle_plan_fails_with_a_clear_message():
+    with pytest.raises(ValueError, match="нет плана"):
+        full_report(plan_days=[], fact_days=[10])
 
 
 def test_money_formatting_rounds_half_up_and_has_no_negative_zero():
@@ -540,7 +551,7 @@ def test_pdf_total_matches_snapshot_recalculation_for_old_snapshots(tmp_path, mo
 # --------------------------------------------------------------------------
 
 def test_web_snapshot_hides_exact_fields_and_rounds_like_the_pdf():
-    from salary_web.snapshot_presenter import build_snapshot_sections
+    from salary_web.snapshot_presenter import build_final_summary_rows, build_snapshot_sections
 
     report = full_report(hours="172,5")
     sections = {section["code"]: section for section in build_snapshot_sections(report)}
@@ -550,4 +561,6 @@ def test_web_snapshot_hides_exact_fields_and_rounds_like_the_pdf():
     assert salary_rows["Оклад"] == "55 646.78"
     cycle_rows = {row["field"]: row["value"] for row in sections["cycle"]["rows"]}
     assert "Соотношение с учетом границ 30–120%" in cycle_rows
-    assert cycle_rows["Сотрудник найден в отчете CRM"] == "да"
+    summary = {row["label"]: row["value"] for row in build_final_summary_rows(report)}
+    assert "ИТОГО, премия за месяц к выплате (в бухгалтерию)" in summary
+    assert "Общая сумма с окладной частью (для информации)" in summary
