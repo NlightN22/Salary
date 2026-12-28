@@ -1,6 +1,7 @@
 import pandas as pd
 
 from directions.b2b.config import PROFIT_BONUS_PERCENT
+from services.payroll_math import profit_bonus
 from services.rounding import round_half_up
 
 
@@ -151,15 +152,16 @@ class ProfitParser:
             except Exception:
                 profitability = 0
 
-            sales = round_half_up(sales)
-            income = round_half_up(income)
-            bonus = round_half_up(income * PROFIT_BONUS_PERCENT)
+            # Премия считается по исходному значению дохода (как в Excel),
+            # округляются только значения для показа.
+            bonus_exact = profit_bonus(income, PROFIT_BONUS_PERCENT)
 
             return {
-                "sales": sales,
-                "income": income,
+                "sales": round_half_up(sales),
+                "income": round_half_up(income),
                 "profitability": profitability,
-                "bonus": bonus,
+                "bonus": round_half_up(bonus_exact),
+                "bonus_exact": float(bonus_exact),
             }
 
         return {
@@ -167,6 +169,7 @@ class ProfitParser:
             "income": 0,
             "profitability": 0,
             "bonus": 0,
+            "bonus_exact": 0.0,
         }
 
     def get_total(self):

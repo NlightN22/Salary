@@ -91,7 +91,7 @@ def test_profit_every_branch(capsys):
             [None, "A B C", 1, "bad", "bad"], [None, "Итого", "bad", "bad", "bad"]]
     parser = ProfitParser(pd.DataFrame(rows))
     result = parser.get_income("A B C")
-    assert result == {"sales": 1.0, "income": 0.0, "profitability": 0, "bonus": 0.0}
+    assert result == {"sales": 1.0, "income": 0.0, "profitability": 0, "bonus": 0.0, "bonus_exact": 0.0}
     assert parser.get_total()["sales"] == 0
     parser.print_columns(); assert "Менеджер" in capsys.readouterr().out
 

@@ -1,4 +1,4 @@
-from services.rounding import round_half_up
+from services.payroll_math import additional_total_exact, manager_totals
 
 
 def build_employee_report(
@@ -121,15 +121,10 @@ def build_employee_report(
         "total": 0.0,
     }
 
-    total_bonus = round_half_up(
-            income_bonus
-            + zic_bonus_total
-            + lukoil_bonus
-            + other_bonus_total
-            + cycle_data["bonus"]
-            + additional_payments["total"]
-            - responsibility
-    )
+    zic_exact = kpi_data.get("zic_bonus_total_exact", zic_bonus_total)
+    lukoil_exact = kpi_data.get("lukoil_bonus_exact", lukoil_bonus)
+    other_exact = kpi_data.get("other_bonus_total_exact", other_bonus_total)
+    income_exact = profit_data.get("bonus_exact", income_bonus)
 
     # ==========================================
     # Оклад
@@ -140,6 +135,30 @@ def build_employee_report(
             employee
         )
     )
+
+    # Итоги считаются по неокруглённым значениям KPI, как в эталонной
+    # расчётке: округляется только итоговая сумма.
+    brand_totals = {
+        "zic_bonus_total": zic_bonus_total,
+        "zic_bonus_total_exact": zic_exact,
+        "lukoil_bonus": lukoil_bonus,
+        "lukoil_bonus_exact": lukoil_exact,
+        "other_bonus_total": other_bonus_total,
+        "other_bonus_total_exact": other_exact,
+    }
+    profit_totals = {
+        "bonus": income_bonus,
+        "bonus_exact": income_exact,
+    }
+    totals = manager_totals(
+        profit_totals,
+        brand_totals,
+        {"responsibility": responsibility},
+        cycle_data,
+        timesheet_data,
+        additional_total_exact(additional_payments["items"]),
+    )
+    total_bonus = totals["total_bonus"]
 
     # ==========================================
     # Результат
@@ -158,6 +177,8 @@ def build_employee_report(
             "profitability": profitability,
 
             "bonus": income_bonus,
+
+            "bonus_exact": income_exact,
         },
 
         "brand": {
@@ -171,11 +192,20 @@ def build_employee_report(
             "zic_bonus_total":
                 zic_bonus_total,
 
+            "zic_bonus_total_exact":
+                zic_exact,
+
             "lukoil_bonus":
                 lukoil_bonus,
 
+            "lukoil_bonus_exact":
+                lukoil_exact,
+
             "other_bonus_total":
                 other_bonus_total,
+
+            "other_bonus_total_exact":
+                other_exact,
 
             "bonus_total":
                 zic_bonus_total
@@ -213,10 +243,7 @@ def build_employee_report(
             total_bonus,
 
         "salary_total":
-            round_half_up(
-                total_bonus
-                + timesheet_data["salary"]
-            ),
+            totals["salary_total"],
 
         "cycle":
             cycle_data,

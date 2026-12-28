@@ -4,6 +4,7 @@ from calendar import monthrange
 import pandas as pd
 
 from directions.b2b.config import CYCLE_BONUS_BASE
+from services.payroll_math import cycle_ratio, dec
 from services.rounding import round_half_up
 
 
@@ -19,6 +20,17 @@ class CycleParser:
         "опытно-производственные испытания",
         "первичный контакт",
     }
+
+    # Известные стадии, которые не участвуют в расчёте, но и не являются
+    # границей группы сотрудника.
+    OTHER_STAGES = {
+        "заключение договора",
+        "отказ",
+    }
+
+    GROUP_PREFIX = ">> группа:"
+
+    KNOWN_STAGES = PLAN_STAGES | FACT_STAGES | OTHER_STAGES
 
     def __init__(self, df: pd.DataFrame):
 
@@ -127,17 +139,10 @@ class CycleParser:
         month,
     ):
 
-        surname = (
-            employee.split()[0]
-            .strip()
-            .lower()
-        )
-
-        name = (
-            employee.split()[1]
-            .strip()
-            .lower()
-        )
+        employee_tokens = self._normalise_tokens(employee)[:2]
+        if len(employee_tokens) < 2:
+            return self._empty_result()
+        employee_tokens = set(employee_tokens)
 
         last_day = monthrange(
             year,
@@ -151,6 +156,7 @@ class CycleParser:
         )
 
         employee_found = False
+        employee_seen = False
         current_stage = None
 
         plan_days = []
@@ -168,54 +174,44 @@ class CycleParser:
             lower_value = value.lower()
 
             # ==========================================
-            # Нашли сотрудника
+            # Заголовок группы: сотрудник или стадия сделки
             # ==========================================
 
-            if (
-                lower_value.startswith(
-                    ">> группа:"
-                )
-                and surname in lower_value
-                and name in lower_value
-            ):
+            if lower_value.startswith(self.GROUP_PREFIX):
 
-                employee_found = True
-                current_stage = None
+                group_name = self._group_name(value)
+                stage_key = " ".join(
+                    self._normalise_tokens(group_name)
+                )
+
+                if stage_key in self.KNOWN_STAGES:
+                    current_stage = (
+                        stage_key if employee_found else None
+                    )
+
+                elif employee_tokens.issubset(
+                    self._normalise_tokens(group_name)
+                ):
+                    employee_found = True
+                    employee_seen = True
+                    current_stage = None
+
+                elif self._is_person_group(group_name):
+                    # Группа другого сотрудника закрывает секцию текущего:
+                    # его сделки не должны попасть в расчёт.
+                    employee_found = False
+                    current_stage = None
+
+                else:
+                    # Неизвестная стадия воронки: считаем её только внутри
+                    # секции сотрудника и не используем в расчёте.
+                    current_stage = (
+                        stage_key if employee_found else None
+                    )
 
                 continue
 
             if not employee_found:
-                continue
-
-            # ==========================================
-            # Новый раздел
-            # ==========================================
-
-            if (
-                lower_value.startswith(
-                    ">> группа:"
-                )
-            ):
-
-                stage_name = (
-                    lower_value
-                    .replace(
-                        ">> группа:",
-                        ""
-                    )
-                    .strip()
-                )
-
-                if "(" in stage_name:
-
-                    stage_name = (
-                        stage_name
-                        .split("(")[0]
-                        .strip()
-                    )
-
-                current_stage = stage_name
-
                 continue
 
             # ==========================================
@@ -309,21 +305,11 @@ class CycleParser:
         # Бонус
         # ==============================================
 
-        if fact > 0:
-
-            ratio = (
-                plan / fact
-            )
-
-            bonus = round_half_up(
-                ratio
-                * CYCLE_BONUS_BASE
-            )
-
-        else:
-
-            ratio = 0
-            bonus = 0
+        # Эталон (лист «Расчетка», G7): отношение плана к факту
+        # ограничивается диапазоном 30–120%. Нет плана или факта — нет бонуса.
+        ratio, applied_ratio = cycle_ratio(plan, fact)
+        bonus_exact = applied_ratio * dec(CYCLE_BONUS_BASE)
+        bonus = round_half_up(bonus_exact)
 
         return {
 
@@ -331,12 +317,15 @@ class CycleParser:
 
             "fact": fact,
 
-            "ratio": round(
-                ratio,
-                4
-            ),
+            "ratio": round_half_up(ratio, 4),
+
+            "ratio_applied": round_half_up(applied_ratio, 4),
 
             "bonus": bonus,
+
+            "bonus_exact": float(bonus_exact),
+
+            "employee_found": employee_seen,
 
             # диагностика
 
@@ -355,4 +344,47 @@ class CycleParser:
             "fact_days_sum": sum(
                 fact_days
             ),
+        }
+
+    @staticmethod
+    def _normalise_tokens(value):
+        return [
+            token.casefold().replace("ё", "е")
+            for token in str(value).split()
+        ]
+
+    @classmethod
+    def _group_name(cls, value):
+        name = value.split(":", 1)[1].strip()
+        if "(" in name:
+            name = name.split("(", 1)[0].strip()
+        return name
+
+    @staticmethod
+    def _is_person_group(group_name):
+        """«Фамилия Имя [Отчество]»: минимум два слова с заглавной буквы.
+
+        Названия стадий пишутся с маленькой буквы после первого слова
+        («Отгрузка и доставка»), поэтому от фамилий они отличаются.
+        """
+        tokens = group_name.split()
+        return len(tokens) >= 2 and all(
+            token.replace("-", "").isalpha() and token[0].isupper()
+            for token in tokens
+        )
+
+    @staticmethod
+    def _empty_result():
+        return {
+            "plan": 0,
+            "fact": 0,
+            "ratio": 0,
+            "ratio_applied": 0,
+            "bonus": 0,
+            "bonus_exact": 0.0,
+            "employee_found": False,
+            "plan_count": 0,
+            "fact_count": 0,
+            "plan_days_sum": 0,
+            "fact_days_sum": 0,
         }

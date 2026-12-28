@@ -5,6 +5,8 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 
+from services.rounding import format_money
+
 
 def debt_adjustment_table(debt):
     """Render debt changes separately from bonuses and additional payments."""
@@ -17,7 +19,7 @@ def debt_adjustment_table(debt):
         return Paragraph(escape(str(value)).replace("\n", "<br/>"), style)
 
     def money(value):
-        return f"{float(value):,.2f}".replace(",", " ")
+        return format_money(value)
 
     rows = [[cell("Запись / комментарий"), cell("Сумма, руб.")],
             [cell("ПДЗ по исходному отчету"), cell(money(debt["original_total"]))]]

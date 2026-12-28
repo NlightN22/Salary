@@ -1,3 +1,5 @@
+from services.rounding import round_half_up
+
 SECTION_TITLES = {
     "general": "Общие данные",
     "profit": "Доход",
@@ -13,6 +15,8 @@ SECTION_TITLES = {
     "additional_payments": "Дополнительные выплаты",
     "manual_adjustments": "Ручные корректировки",
 }
+
+EXACT_SUFFIX = "_exact"
 
 GENERAL_FIELDS = ("employee", "report_type", "total_bonus", "salary_total")
 HIDDEN_SECTIONS = {"additional_payments", "manual_adjustments"}
@@ -42,6 +46,8 @@ FIELD_TITLES = {
     "total": "Итого",
     "responsibility": "Ответственность",
     "ratio": "Соотношение",
+    "ratio_applied": "Соотношение с учетом границ 30–120%",
+    "employee_found": "Сотрудник найден в отчете CRM",
     "threshold": "Порог задолженности",
     "large_items": "Клиенты с задолженностью 100 000 и более",
     "contractor_column_found": "Колонка контрагента найдена",
@@ -237,6 +243,8 @@ def _flatten_value(value, prefix: str = "") -> list[dict[str, str]]:
         if not value:
             return [{"field": _field_title(prefix) if prefix else "Значение", "value": ""}]
         for key, item in value.items():
+            if str(key).endswith(EXACT_SUFFIX):
+                continue  # служебные неокруглённые значения для итогов
             path = f"{prefix}.{key}" if prefix else str(key)
             rows.extend(_flatten_value(item, path))
         return rows
@@ -288,7 +296,8 @@ def _format_value(value, path: str = "") -> str:
 
 
 def _format_number(value: int | float, path: str, decimals: int) -> str:
-    formatted = f"{float(value):,.{decimals}f}".replace(",", " ")
+    # Округление «как в Excel» (0,5 копейки вверх), а не двоичным float.
+    formatted = f"{round_half_up(value, decimals) + 0.0:,.{decimals}f}".replace(",", " ")
     if _is_percent_field(path):
         return f"{formatted}%"
     return formatted
@@ -300,5 +309,5 @@ def _is_percent_field(path: str) -> bool:
         last_part = last_part.split("[", 1)[0]
     return (
         "percent" in last_part
-        or last_part in {"profitability", "ratio", "margin"}
+        or last_part in {"profitability", "ratio", "ratio_applied", "margin"}
     )

@@ -58,13 +58,14 @@ def test_timesheet_accepts_comma_decimal_and_multiline_cell():
     assert parser.get_data("Иванов Иван Иванович", hour_rate=10) == {
         "hours": 160.5,
         "salary": 1605.0,
+        "salary_exact": 1605.0,
     }
 
 
 def test_timesheet_returns_zero_for_missing_or_invalid_employee():
     parser = TimesheetParser(pd.DataFrame([["Иванов И.И.", "bad"]]))
-    assert parser.get_data("Один") == {"hours": 0, "salary": 0}
-    assert parser.get_data("Петров Петр") == {"hours": 0, "salary": 0}
+    assert parser.get_data("Один") == {"hours": 0, "salary": 0, "salary_exact": 0.0}
+    assert parser.get_data("Петров Петр") == {"hours": 0, "salary": 0, "salary_exact": 0.0}
 
 
 def brand_frame():
@@ -85,7 +86,7 @@ def test_brand_parser_calculates_all_kpi_groups():
     result = parser.get_employee_kpi("Иванов Иван Иванович")
     assert result["zic"][0]["percent"] == 50
     assert result["lukoil"] == {"kg": 2000.0, "rate": 8, "bonus": 16000.0}
-    assert {item["weight"] for item in result["other"]} == {22.5, 50.0, 27.5}
+    assert {item["weight"] for item in result["other"]} == {23.0, 50.0, 27.0}
     assert result["bonus_total"] > 0
 
 
@@ -172,10 +173,10 @@ def test_profit_fallback_values_and_debug_output(capsys):
     frame.iloc[1, 1:] = ["bad", "bad", "bad"]
     parser = ProfitParser(frame)
     assert parser.get_income("Иванов Иван Иванович") == {
-        "sales": 0.0, "income": 0.0, "profitability": 0, "bonus": 0.0,
+        "sales": 0, "income": 0, "profitability": 0, "bonus": 0, "bonus_exact": 0.0,
     }
     assert parser.get_income("Нет Такого Сотрудника") == {
-        "sales": 0, "income": 0, "profitability": 0, "bonus": 0,
+        "sales": 0, "income": 0, "profitability": 0, "bonus": 0, "bonus_exact": 0.0,
     }
     parser.print_columns()
     assert "Менеджер:" in capsys.readouterr().out

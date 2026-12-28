@@ -19,7 +19,8 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from services.rounding import round_half_up
+from services.payroll_math import additional_total_exact, manager_totals
+from services.rounding import format_money, round_half_up
 
 # ==================================================
 # Регистрация шрифта
@@ -46,7 +47,7 @@ from generators.debt_adjustments import debt_adjustment_table
 def money(value):
 
     try:
-        return f"{float(value):,.2f}".replace(",", " ")
+        return format_money(value)
     except Exception:
         return "0.00"
 
@@ -307,7 +308,7 @@ def generate_pdf(
             "от 0 до 499 кг — 0 рублей за кг., "
             "от 500 до 1999 кг — 5 рублей за кг., "
             "от 2000 до 4999 кг — 8 рублей за кг., "
-            "от 5000 кг — 10 рублей за кг.",
+            "от 5000 кг — 10 рублей за кг, но не более 50 000 рублей.",
             justified_style
         )
     )
@@ -377,7 +378,7 @@ def generate_pdf(
             "Итоговый показатель «Другие KPI» определяется как сумма "
             "результатов выполнения отдельных KPI с учётом их весов в общей "
             "структуре оценки. Для расчёта бонуса применяется ограничение: "
-            "максимальное учитываемое выполнение — 120%, минимальное — 10%. "
+            "максимальное учитываемое выполнение — 120%, при выполнении ниже 50% бонус не начисляется. "
             "Базовый размер бонуса — 30 000 руб.",
             justified_style
         )
@@ -713,10 +714,8 @@ def generate_pdf(
     # Дополнительные выплаты
     # ==================================================
 
-    additional_total = round_half_up(sum(
-        float(item.get("amount") or 0)
-        for item in additional_payments.get("items", [])
-    ))
+    additional_exact = additional_total_exact(additional_payments.get("items", []))
+    additional_total = round_half_up(additional_exact)
 
     story.append(Paragraph("8. Дополнительные выплаты", styles["Heading2"]))
     additional_rows = [["Описание", "Сумма"]]
@@ -738,20 +737,18 @@ def generate_pdf(
     # Итог
     # ==================================================
 
-    total_bonus = round_half_up(
-            profit_data["bonus"]
-            + brand_data["zic_bonus_total"]
-            + brand_data["lukoil_bonus"]
-            + brand_data["other_bonus_total"]
-            + cycle_data["bonus"]
-            + additional_total
-            - debt_data["responsibility"]
+    # Итог считается по неокруглённым значениям KPI (как в эталонной
+    # расчётке): округляется только итоговая сумма.
+    totals = manager_totals(
+        profit_data,
+        brand_data,
+        debt_data,
+        cycle_data,
+        timesheet_data,
+        additional_exact,
     )
-
-    salary_total = round_half_up(
-            total_bonus
-            + timesheet_data["salary"]
-    )
+    total_bonus = totals["total_bonus"]
+    salary_total = totals["salary_total"]
 
     total_table = Table(
         [
@@ -821,10 +818,7 @@ def generate_pdf(
 
             [
                 "Размер заработной платы",
-                money(
-                    total_bonus
-                    + timesheet_data["salary"]
-                ),
+                money(salary_total),
             ],
         ],
         colWidths=[90 * mm, 50 * mm],

@@ -9,7 +9,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from services.report_naming import MONTHS
-from services.rounding import round_half_up
+from services.rounding import format_money, round_half_up
 from generators.debt_adjustments import debt_adjustment_table
 
 
@@ -20,7 +20,7 @@ if "DejaVuSans" not in pdfmetrics.getRegisteredFontNames():  # pragma: no branch
 
 
 def money(value):
-    return f"{float(value):,.2f}".replace(",", " ")
+    return format_money(value)
 
 
 def _cell(value, style):

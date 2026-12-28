@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from generators.chief_pdf_generator import generate_chief_pdf
 from generators.pdf_generator import generate_pdf
 from generators.manual_pdf_generator import generate_manual_pdf
+from services.payroll_math import additional_total_exact, dec, manager_totals
 from services.report_naming import report_stem
 from services.rounding import round_half_up
 from directions.b2b.config import OVERDUE_DEBT_PERCENT, CHIEF_OVERDUE_DEBT_PERCENT
@@ -488,24 +489,26 @@ def _recalculate_debt_adjustments(report: dict) -> None:
     debt["total"] = round_half_up(float(debt["original_total"]) + debt["adjustment_total"])
     is_chief = report.get("report_type") == "chief"
     rate = debt.get("responsibility_percent", CHIEF_OVERDUE_DEBT_PERCENT) if is_chief else OVERDUE_DEBT_PERCENT
-    responsibility = debt["total"] * rate
-    debt["responsibility"] = round(responsibility, 2) if is_chief else responsibility
+    if is_chief:
+        debt["responsibility"] = round(debt["total"] * rate, 2)
+    else:
+        debt["responsibility"] = float(dec(debt["total"]) * dec(rate))
     sales = float(report.get("profit", {}).get("sales") or 0)
     debt["ratio"] = debt["total"] / sales * 100 if sales > 0 else 0
 
 
 def _recalculate_manager_totals(report: dict) -> None:
-    total_bonus = round_half_up(
-        float(report["profit"]["bonus"])
-        + float(report["brand"]["zic_bonus_total"])
-        + float(report["brand"].get("lukoil_bonus") or 0)
-        + float(report["brand"]["other_bonus_total"])
-        + float(report["cycle"]["bonus"])
-        + float(report["additional_payments"]["total"])
-        - float(report["debt"]["responsibility"])
+    brand = {**report["brand"], "lukoil_bonus": report["brand"].get("lukoil_bonus") or 0}
+    totals = manager_totals(
+        report["profit"],
+        brand,
+        report["debt"],
+        report["cycle"],
+        report["timesheet"],
+        additional_total_exact(report["additional_payments"]["items"]),
     )
-    report["total_bonus"] = total_bonus
-    report["salary_total"] = round_half_up(total_bonus + float(report["timesheet"]["salary"]))
+    report["total_bonus"] = totals["total_bonus"]
+    report["salary_total"] = totals["salary_total"]
 
 
 def _recalculate_chief_totals(report: dict) -> None:

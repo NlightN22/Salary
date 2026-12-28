@@ -1,6 +1,9 @@
+from decimal import Decimal
+
 import pandas as pd
 
 from directions.b2b.config import OVERDUE_DEBT_PERCENT, OVERDUE_DEBT_THRESHOLD
+from services.payroll_math import dec
 
 
 class DebtParser:
@@ -70,7 +73,7 @@ class DebtParser:
 
     def get_data(self, employee, threshold=OVERDUE_DEBT_THRESHOLD):
 
-        total_overdue = 0.0
+        total_overdue = Decimal(0)
         large_items = []
 
         for _, row in self.df.iterrows():
@@ -95,7 +98,7 @@ class DebtParser:
             except Exception:
                 continue
 
-            total_overdue += overdue
+            total_overdue += dec(overdue)
             if overdue < threshold:
                 continue
 
@@ -110,14 +113,11 @@ class DebtParser:
                 "comment": "",
             })
 
-        indicator = (
-            total_overdue
-            * OVERDUE_DEBT_PERCENT
-        )
+        indicator = total_overdue * dec(OVERDUE_DEBT_PERCENT)
 
         return {
-            "total": total_overdue,
-            "indicator": indicator,
+            "total": float(total_overdue),
+            "indicator": float(indicator),
             "threshold": threshold,
             "large_items": large_items,
             "contractor_column_found": self.contractor_col is not None,

@@ -1,5 +1,19 @@
+from decimal import Decimal
+
 import pandas as pd
-from directions.b2b.config import ZIC_BONUS_BASE, OTHER_BONUS_BASE, OTHER_KPI_WEIGHTS
+from directions.b2b.config import (
+    OTHER_BONUS_BASE,
+    OTHER_KPI_MATCH,
+    OTHER_KPI_WEIGHTS,
+    ZIC_BONUS_BASE,
+)
+from services.payroll_math import (
+    dec,
+    lukoil_bonus as lukoil_bonus_exact,
+    lukoil_rate,
+    plan_fact_bonus,
+    special_products_ratio,
+)
 from services.rounding import round_half_up
 
 
@@ -83,11 +97,12 @@ class BrandParser:
         zic = []
         other = []
 
-        zic_bonus_total = 0
-        other_bonus_total = 0
+        zic_exact_total = Decimal(0)
+        other_raw = []
 
         lukoil = None
         lukoil_bonus = 0
+        lukoil_exact = Decimal(0)
 
         current_employee = None
 
@@ -133,9 +148,16 @@ class BrandParser:
                 if pd.isna(percent):
                     percent = 0
 
-                plan = round_half_up(float(plan))
-                fact = round_half_up(float(fact))
-                percent = fact / plan * 100 if plan else 0
+                # Расчёт идёт по исходным значениям (как в Excel), округляются
+                # только значения для показа.
+                plan_raw = float(plan)
+                fact_raw = float(fact)
+                plan = round_half_up(plan_raw)
+                fact = round_half_up(fact_raw)
+                percent = (
+                    float(dec(fact_raw) / dec(plan_raw) * 100)
+                    if plan_raw else 0.0
+                )
 
                 # =========================
                 # KPI ZIC
@@ -143,11 +165,10 @@ class BrandParser:
 
                 if "zic" in kpi_name.lower():
 
-                    bonus = round_half_up(
-                        percent
-                        / 100
-                        * ZIC_BONUS_BASE
+                    bonus_exact = plan_fact_bonus(
+                        plan_raw, fact_raw, ZIC_BONUS_BASE
                     )
+                    bonus = round_half_up(bonus_exact)
 
                     item = {
                         "brand": kpi_name,
@@ -155,11 +176,12 @@ class BrandParser:
                         "fact": fact,
                         "percent": percent,
                         "bonus": bonus,
+                        "bonus_exact": float(bonus_exact),
                     }
 
                     zic.append(item)
 
-                    zic_bonus_total += bonus
+                    zic_exact_total += bonus_exact
 
                 # =========================
                 # Лукойл
@@ -167,25 +189,12 @@ class BrandParser:
 
                 elif "лукойл" in kpi_name.lower():
 
-                    kg = fact
-
-                    if kg < 500:
-                        rate = 0
-
-                    elif kg < 2000:
-                        rate = 5
-
-                    elif kg < 5000:
-                        rate = 8
-
-                    else:
-                        rate = 10
-
-                    lukoil_bonus = round_half_up(kg * rate)
+                    lukoil_exact = lukoil_bonus_exact(fact_raw)
+                    lukoil_bonus = round_half_up(lukoil_exact)
 
                     lukoil = {
-                        "kg": kg,
-                        "rate": rate,
+                        "kg": fact,
+                        "rate": lukoil_rate(fact_raw),
                         "bonus": lukoil_bonus,
                     }
 
@@ -200,17 +209,11 @@ class BrandParser:
 
                     name = kpi_name.lower()
 
-                    if "поляр" in name:
-                        weight = 22.5
-
-                    elif "vega" in name:
-                        weight = 50.0
-
-                    elif "gsk" in name:
-                        weight = 27.5
-
-                    else:
-                        weight = 0
+                    weight = 0
+                    for fragment, brand_key in OTHER_KPI_MATCH.items():
+                        if fragment in name:
+                            weight = OTHER_KPI_WEIGHTS[brand_key]
+                            break
 
                     weighted_percent = (
                             percent
@@ -228,29 +231,17 @@ class BrandParser:
                     }
 
                     other.append(item)
+                    other_raw.append((plan_raw, fact_raw, weight))
 
             except Exception:
                 continue
 
-        other_total_percent = sum(
-            item["weighted_percent"]
-            for item in other
+        # Эталон: лист «Спец. продукты», G9 — ниже 50% премия равна нулю,
+        # потолок 120%.
+        other_exact = (
+            dec(OTHER_BONUS_BASE) * special_products_ratio(other_raw)
         )
-
-        other_ratio = (
-                other_total_percent / 100
-        )
-
-        if other_ratio > 1.2:
-            other_ratio = 1.2
-
-        elif other_ratio < 0.1:
-            other_ratio = 0
-
-        other_bonus_total = round_half_up(
-                OTHER_BONUS_BASE
-                * other_ratio
-        )
+        other_bonus_total = round_half_up(other_exact)
 
         return {
 
@@ -261,18 +252,27 @@ class BrandParser:
             "other": other,
 
             "zic_bonus_total":
-                zic_bonus_total,
+                round_half_up(zic_exact_total),
+
+            "zic_bonus_total_exact":
+                float(zic_exact_total),
 
             "lukoil_bonus":
                 lukoil_bonus,
 
+            "lukoil_bonus_exact":
+                float(lukoil_exact),
+
             "other_bonus_total":
                 other_bonus_total,
 
+            "other_bonus_total_exact":
+                float(other_exact),
+
             "bonus_total":
-                zic_bonus_total
-                + lukoil_bonus
-                + other_bonus_total,
+                round_half_up(
+                    zic_exact_total + lukoil_exact + other_exact
+                ),
         }
 
     def get_kpi_row(self, employee, kpi_part):

@@ -1,6 +1,8 @@
 import pandas as pd
 
-from directions.b2b.config import HOUR_RATE
+from directions.b2b.config import EMPLOYEE_HOUR_RATES, HOUR_RATE
+from services.payroll_math import money_product
+from services.rounding import round_half_up
 
 
 class TimesheetParser:
@@ -13,7 +15,10 @@ class TimesheetParser:
     # Получить данные сотрудника
     # ==========================================
 
-    def get_data(self, employee, hour_rate=HOUR_RATE):
+    def get_data(self, employee, hour_rate=None):
+
+        if hour_rate is None:
+            hour_rate = EMPLOYEE_HOUR_RATES.get(employee, HOUR_RATE)
 
         parts = employee.split()
 
@@ -22,6 +27,7 @@ class TimesheetParser:
             return {
                 "hours": 0,
                 "salary": 0,
+                "salary_exact": 0.0,
             }
 
         surname = parts[0].lower()
@@ -62,18 +68,17 @@ class TimesheetParser:
                     hours_text
                 )
 
+                # Оклад = часы * ставка без промежуточного округления;
+                # половина копейки округляется вверх, как в Excel.
+                salary_exact = money_product(hours, hour_rate)
+
                 return {
 
-                    "hours": round(
-                        hours,
-                        2
-                    ),
+                    "hours": round_half_up(hours),
 
-                    "salary": round(
-                        hours
-                        * hour_rate,
-                        2
-                    ),
+                    "salary": round_half_up(salary_exact),
+
+                    "salary_exact": float(salary_exact),
                 }
 
             except Exception:
@@ -85,4 +90,6 @@ class TimesheetParser:
             "hours": 0,
 
             "salary": 0,
+
+            "salary_exact": 0.0,
         }
