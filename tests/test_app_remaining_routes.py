@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 web = importlib.import_module("salary_web.app")
-from salary_web.models import Calculation, CalculationAdjustment, Department, Employee, Period, User
+from salary_web.models import Calculation, CalculationAdjustment, Department, Employee, Period, UploadedReport, User
 from salary_web.auth import make_session_token
 from tests.test_generators import chief_report, manager_report
 
@@ -149,6 +149,34 @@ def test_remove_calculation_files_and_directories(db, monkeypatch, tmp_path):
     web.remove_period_calculations(db, period)
     assert not pdf.exists() and output.exists()
     web._remove_empty_parents(tmp_path / "missing")
+
+
+def test_delete_period_reports_keeps_db_consistent_if_file_removal_fails(db, monkeypatch, tmp_path):
+    period, _ = make_calculation(db)
+    report_path = tmp_path / "blocked.xlsx"
+    report_path.write_bytes(b"report")
+    report = UploadedReport(
+        period_id=period.id,
+        report_type="profit",
+        original_filename=report_path.name,
+        stored_path=str(report_path),
+        file_hash="hash",
+        status="uploaded",
+    )
+    db.add(report); db.commit()
+    report_id = report.id
+    original_is_file = Path.is_file
+
+    def fail_for_report(path):
+        if path == report_path:
+            raise OSError("permission denied")
+        return original_is_file(path)
+
+    monkeypatch.setattr(Path, "is_file", fail_for_report)
+    web.delete_period_reports(db, period, [report])
+
+    assert db.get(UploadedReport, report_id) is None
+    assert report_path.exists()
 
 
 def test_upload_api_complete_validation_branch(db, monkeypatch):

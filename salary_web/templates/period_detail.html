@@ -12,6 +12,7 @@
         <th>Что это за отчет</th>
         <th>Как должен называться файл</th>
         <th>Статус</th>
+        <th>Действие</th>
       </tr>
       {% for code, name in report_types.items() %}
         {% set reports = reports_by_type.get(code, []) %}
@@ -32,8 +33,32 @@
               <span class="missing">Не загружен</span>
             {% endif %}
           </td>
+          <td>
+            {% if reports %}
+              {% for report in reports %}
+                <div class="report-delete-action">
+                  {% if reports | length > 1 %}<span class="muted">{{ report.original_filename }}</span>{% endif %}
+                  <form method="post" action="{{ period_url(period) }}/reports/{{ report.id }}/delete" class="inline-form"
+                        onsubmit="return confirm('Удалить отчет «{{ report.original_filename }}»? Автоматические расчеты периода также будут удалены.');">
+                    <button type="submit" class="danger-button">Удалить</button>
+                  </form>
+                </div>
+              {% endfor %}
+            {% else %}
+              <span class="muted">—</span>
+            {% endif %}
+          </td>
         </tr>
       {% endfor %}
+      <tr>
+        <td colspan="4"><strong>Удалить все загруженные отчеты</strong></td>
+        <td>
+          <form method="post" action="{{ period_url(period) }}/reports/delete" class="inline-form"
+                onsubmit="return confirm('Удалить все загруженные отчеты? Автоматические расчеты периода также будут удалены. Ручные расчеты сохранятся.');">
+            <button type="submit" class="danger-button" {% if not period.reports %}disabled{% endif %}>Удалить все</button>
+          </form>
+        </td>
+      </tr>
     </table>
   </div>
 
@@ -86,7 +111,7 @@
     </div>
   </div>
 
-  <h2>Загруженные файлы</h2>
+  <h2 id="reports">Загруженные файлы</h2>
   <table class="compact-table">
     <tr>
       <th>Тип</th>
